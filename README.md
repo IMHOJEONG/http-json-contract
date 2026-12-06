@@ -98,9 +98,28 @@ const preferences = await api.request(
 assert.equal(preferences.emailNotifications, false);
 ```
 
-`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. 응답은 지정한 상태 코드와 JSON 미디어 타입을 충족해야 하며, `application/problem+json`도 지원합니다. `204 No Content`와 `HEAD`처럼 본문이 없는 응답은 이 버전의 JSON 계약 검사 범위 밖입니다. 타임아웃은 네트워크 요청과 응답 본문 읽기에 적용됩니다. [요청 테스트](examples/rust/consumer/request.test.ts)
+`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`의 응답은 지정한 상태 코드와 JSON 미디어 타입을 충족해야 하며, `application/problem+json`도 지원합니다. 타임아웃은 네트워크 요청과 응답 본문 읽기에 적용됩니다. [요청 테스트](examples/rust/consumer/request.test.ts)
 
-`createJsonContractClient()`는 `get()`과 `request()`가 있는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
+`createJsonContractClient()`는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
+
+### 본문 없는 응답 계약
+
+`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch 응답에 본문 스트림이 없는지 확인하고 `{ status, headers }`를 반환합니다. `204`는 `expectedStatus: 204`로 지정합니다. `HEAD`의 기대 상태 코드는 기본값인 `200`을 사용할 수 있습니다. 앱이 의존하는 헤더를 테스트에서 단언합니다. [204·HEAD 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
+
+```ts
+const deleted = await api.requestWithoutBody({
+  path: "/documents/42",
+  method: "DELETE",
+  expectedStatus: 204,
+});
+assert.equal(deleted.headers.get("cache-control"), "no-store");
+
+const metadata = await api.requestWithoutBody({
+  path: "/documents",
+  method: "HEAD",
+});
+assert.equal(metadata.headers.get("etag"), '"docs-v1"');
+```
 
 ### 실패 원인 분류
 
@@ -113,12 +132,30 @@ assert.equal(preferences.emailNotifications, false);
 | `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
+| `UNEXPECTED_RESPONSE_BODY` | 본문 없는 응답을 기대했지만 본문 스트림이 반환됨 |
 | `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 
-### Rust 응답 버전 비교
+### 별도 주소에서 실행 중인 Rust 버전 비교
 
-`GET /v1/preferences`와 `GET /v2/preferences`에 같은 `parsePreferences`를 적용하고 앱이 사용하는 `locale`과 `emailNotifications`를 비교합니다. v2에 추가된 `theme`은 기존 앱의 동작을 유지하므로 통과합니다. v2의 `emailNotifications`를 `email_notifications`로 바꾸면 기존 파서가 기본값 `true`를 반환하므로 실패합니다. [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+두 Axum 서버를 별도 터미널에서 실행합니다. `PREFERENCES_VERSION`으로 각 서버가 같은 `GET /preferences` 경로에 어떤 버전의 응답을 보낼지 선택합니다.
+
+```bash
+# 터미널 1
+PREFERENCES_VERSION=v1 BIND_ADDR=127.0.0.1:4101 cargo run --locked --manifest-path examples/rust/Cargo.toml
+# 터미널 2
+PREFERENCES_VERSION=v2 BIND_ADDR=127.0.0.1:4102 cargo run --locked --manifest-path examples/rust/Cargo.toml
+```
+
+저장소 루트에서 라이브러리를 빌드한 뒤 두 서버의 주소를 테스트에 전달합니다.
+
+```bash
+pnpm build
+API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 \
+  node --test examples/rust/consumer/version-compatibility.test.ts
+```
+
+테스트는 두 서버에 같은 `parsePreferences`를 적용해 앱이 사용하는 `locale`과 `emailNotifications`를 비교합니다. v2에 `theme`을 추가하면 비교가 통과합니다. v2에서 `?rename_field=true`로 필드 이름을 변경하면 기존 파서가 `true`를 반환해 수신 거부가 깨졌음을 검출합니다. [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
 ## GitHub Actions에서 실행
 
@@ -132,7 +169,7 @@ assert.equal(preferences.emailNotifications, false);
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 실제 Rust 서버의 주소를 `API_BASE_URL`로 넘기고, 소비자의 모든 `*.test.ts`를 실행한 뒤 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
 
 ## 브라우저 데모
 

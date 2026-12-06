@@ -15,11 +15,19 @@ export interface JsonContractClient {
   get<T>(path: string, parse: (body: string) => T | Promise<T>): Promise<T>;
 }
 
+export interface JsonContractResponseMetadata {
+  readonly status: number;
+  readonly headers: Headers;
+}
+
 export interface JsonContractRequestClient extends JsonContractClient {
   request<T>(
     options: JsonContractRequest,
     parse: (body: string) => T | Promise<T>,
   ): Promise<T>;
+  requestWithoutBody(
+    options: JsonContractRequest,
+  ): Promise<JsonContractResponseMetadata>;
 }
 
 export type JsonContractErrorCode =
@@ -28,6 +36,7 @@ export type JsonContractErrorCode =
   | "TIMEOUT"
   | "UNEXPECTED_STATUS"
   | "UNEXPECTED_CONTENT_TYPE"
+  | "UNEXPECTED_RESPONSE_BODY"
   | "RESPONSE_BODY_ERROR"
   | "PARSER_ERROR";
 
@@ -87,10 +96,13 @@ export function createJsonContractClient({
     );
   }
 
-  const request: JsonContractRequestClient["request"] = async (
-    { path, method = "GET", headers: inputHeaders, json, expectedStatus = 200 },
-    parse,
-  ) => {
+  async function send({
+    path,
+    method = "GET",
+    headers: inputHeaders,
+    json,
+    expectedStatus = 200,
+  }: JsonContractRequest) {
     const url = new URL(path, base);
     if (
       !path.startsWith("/") ||
@@ -173,6 +185,15 @@ export function createJsonContractClient({
       );
     }
 
+    return { response, signal, responseDetails };
+  }
+
+  const request: JsonContractRequestClient["request"] = async (
+    options,
+    parse,
+  ) => {
+    const { response, signal, responseDetails } = await send(options);
+    const { contentType } = responseDetails;
     const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
     if (
       mediaType !== "application/json" &&
@@ -210,6 +231,19 @@ export function createJsonContractClient({
 
   return {
     request,
+    async requestWithoutBody(options) {
+      const { response, responseDetails } = await send(options);
+      if (response.body !== null) {
+        await response.body.cancel().catch(() => {});
+        throw new JsonContractError(
+          "UNEXPECTED_RESPONSE_BODY",
+          "expected a response without a body",
+          responseDetails,
+        );
+      }
+
+      return { status: response.status, headers: response.headers };
+    },
     get(path, parse) {
       return request({ path }, parse);
     },

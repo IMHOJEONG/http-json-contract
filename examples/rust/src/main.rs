@@ -3,7 +3,7 @@ use axum::{
     extract::Query,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get},
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,24 +18,31 @@ struct Document {
     summary: Option<Option<&'static str>>,
 }
 
-async fn documents() -> Json<[Document; 3]> {
-    Json([
-        Document {
-            id: "42",
-            title: "Guide",
-            summary: Some(Some("Intro")),
-        },
-        Document {
-            id: "9007199254740993",
-            title: "Large ID",
-            summary: Some(None),
-        },
-        Document {
-            id: "43",
-            title: "Draft",
-            summary: None,
-        },
-    ])
+async fn documents() -> impl IntoResponse {
+    (
+        [("etag", "\"docs-v1\""), ("cache-control", "max-age=60")],
+        Json([
+            Document {
+                id: "42",
+                title: "Guide",
+                summary: Some(Some("Intro")),
+            },
+            Document {
+                id: "9007199254740993",
+                title: "Large ID",
+                summary: Some(None),
+            },
+            Document {
+                id: "43",
+                title: "Draft",
+                summary: None,
+            },
+        ]),
+    )
+}
+
+async fn delete_document() -> impl IntoResponse {
+    (StatusCode::NO_CONTENT, [("cache-control", "no-store")])
 }
 
 #[derive(Deserialize)]
@@ -121,9 +128,20 @@ async fn create_preferences(
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    let preferences_route = match std::env::var("PREFERENCES_VERSION").as_deref() {
+        Ok("v1") | Err(std::env::VarError::NotPresent) => get(preferences),
+        Ok("v2") => get(preferences_v2),
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "PREFERENCES_VERSION must be v1 or v2",
+            ));
+        }
+    };
     let app = Router::new()
         .route("/documents", get(documents))
-        .route("/preferences", get(preferences).post(create_preferences))
+        .route("/documents/42", delete(delete_document))
+        .route("/preferences", preferences_route.post(create_preferences))
         .route("/v1/preferences", get(preferences))
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))

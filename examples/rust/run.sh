@@ -4,13 +4,16 @@ set -euo pipefail
 example_dir="$(cd "$(dirname "$0")" && pwd)"
 package_dir="$(cd "$example_dir/../.." && pwd)"
 scratch="$(mktemp -d)"
-server_pid=""
+baseline_pid=""
+candidate_pid=""
 
 cleanup() {
-  if [[ -n "$server_pid" ]]; then
-    kill "$server_pid" 2>/dev/null || true
-    wait "$server_pid" 2>/dev/null || true
-  fi
+  for pid in "$baseline_pid" "$candidate_pid"; do
+    if [[ -n "$pid" ]]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -24,23 +27,36 @@ pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
 pnpm --dir "$scratch/consumer" add --offline --ignore-scripts "$scratch/http-json-contract.tgz"
 
 cargo build --locked --manifest-path "$example_dir/Cargo.toml" --target-dir "$example_dir/target"
-"$example_dir/target/debug/json-contract-example" > "$scratch/server.url" 2> "$scratch/server.err" &
-server_pid=$!
 
-for ((i = 0; i < 100; i++)); do
-  if [[ -s "$scratch/server.url" ]] || ! kill -0 "$server_pid" 2>/dev/null; then
-    break
+server="$example_dir/target/debug/json-contract-example"
+BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v1 "$server" > "$scratch/baseline.url" 2> "$scratch/baseline.err" &
+baseline_pid=$!
+BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v2 "$server" > "$scratch/candidate.url" 2> "$scratch/candidate.err" &
+candidate_pid=$!
+
+wait_for_server() {
+  local name="$1" pid="$2" i
+  for ((i = 0; i < 100; i++)); do
+    if [[ -s "$scratch/$name.url" ]] || ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+
+  if [[ ! -s "$scratch/$name.url" ]]; then
+    printf 'Rust %s server did not report a listening URL.\n' "$name" >&2
+    cat "$scratch/$name.err" >&2
+    return 1
   fi
-  sleep 0.1
-done
+}
 
-if [[ ! -s "$scratch/server.url" ]]; then
-  printf 'Rust server did not report a listening URL.\n' >&2
-  cat "$scratch/server.err" >&2
-  exit 1
-fi
+wait_for_server baseline "$baseline_pid"
+wait_for_server candidate "$candidate_pid"
 
-if ! API_BASE_URL="$(< "$scratch/server.url")" node --test "$scratch/consumer/"*.test.ts; then
-  cat "$scratch/server.err" >&2
+export API_BASE_URL="$(< "$scratch/baseline.url")"
+export CANDIDATE_API_BASE_URL="$(< "$scratch/candidate.url")"
+printf 'Rust v1: %s\nRust v2: %s\n' "$API_BASE_URL" "$CANDIDATE_API_BASE_URL"
+if ! node --test "$scratch/consumer/"*.test.ts; then
+  cat "$scratch/baseline.err" "$scratch/candidate.err" >&2
   exit 1
 fi

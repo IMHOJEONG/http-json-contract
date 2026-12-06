@@ -1,0 +1,28 @@
+{
+  "name": "http-json-contract",
+  "version": "0.1.0",
+  "description": "Verify HTTP JSON responses with the application's existing TypeScript parser.",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test:example": "pnpm build && bash examples/rust/run.sh",
+    "demo": "tsc -p examples/rust/web/tsconfig.json && cargo run --locked --manifest-path examples/rust/Cargo.toml --features browser-demo"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@12.14.0"
+}

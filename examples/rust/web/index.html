@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rust ↔ TypeScript 계약 테스트</title>
+  <link rel="stylesheet" href="/assets/demo.css">
+  <script type="module" src="/assets/examples/rust/web/demo.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="intro">
+      <div class="intro-copy">
+        <p class="stack"><span>Rust</span><span class="stack-arrow" aria-hidden="true">↔</span><span>TypeScript</span><span class="stack-protocol">HTTP JSON</span></p>
+        <h1>계약 테스트 데모</h1>
+        <p>같은 TypeScript 파서로 두 Rust 응답을 읽고,<br class="wide-break"> 앱이 사용하는 값이 그대로인지 확인합니다.</p>
+      </div>
+      <button type="button" class="primary" id="run-all"><span aria-hidden="true">▶</span> 두 시나리오 실행</button>
+    </header>
+
+    <p id="announcement" class="sr-only" role="status" aria-atomic="true"></p>
+
+    <div class="scenarios">
+      <section class="scenario" id="normal" aria-labelledby="normal-title">
+        <div class="scenario-head">
+          <div>
+            <h2 id="normal-title">정상 응답</h2>
+            <p>Rust가 기존 필드 이름을 유지합니다.</p>
+          </div>
+          <button type="button" class="secondary" data-run aria-label="정상 응답만 실행">실행</button>
+        </div>
+        <div data-results aria-busy="false">
+          <div class="result-band" data-band>
+            <strong class="score" data-score>—</strong>
+            <span data-state>실행 전</span>
+          </div>
+          <ul class="checks" role="list" data-checks></ul>
+          <p class="error-message" data-error hidden></p>
+          <details class="response" data-response hidden open>
+            <summary>알림 설정 응답 JSON</summary>
+            <pre><code data-json></code></pre>
+          </details>
+        </div>
+      </section>
+
+      <section class="scenario" id="renamed" aria-labelledby="renamed-title">
+        <div class="scenario-head">
+          <div>
+            <h2 id="renamed-title">필드 이름 변경</h2>
+            <p>알림 필드가 <code>email_notifications</code>로 바뀝니다.</p>
+          </div>
+          <button type="button" class="secondary" data-run aria-label="필드 이름 변경만 실행">실행</button>
+        </div>
+        <div data-results aria-busy="false">
+          <div class="result-band" data-band>
+            <strong class="score" data-score>—</strong>
+            <span data-state>실행 전</span>
+          </div>
+          <ul class="checks" role="list" data-checks></ul>
+          <p class="error-message" data-error hidden></p>
+          <details class="response" data-response hidden open>
+            <summary>알림 설정 응답 JSON</summary>
+            <pre><code data-json></code></pre>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <footer class="endpoints">
+      <span>Rust 엔드포인트</span>
+      <a href="/documents"><code>GET /documents</code></a>
+      <a href="/preferences"><code>GET /preferences</code></a>
+    </footer>
+    <noscript><p>브라우저에서 계약 테스트를 실행하려면 JavaScript를 활성화해야 합니다.</p></noscript>
+  </main>
+</body>
+</html>

@@ -2,12 +2,14 @@
 
 Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱이 의존하는 값과 동작이 그대로인지 검사하는 라이브러리입니다. HTTP 200과 유효한 JSON을 받아도 필드 누락, 이름 변경, 기본값 적용 때문에 앱의 동작은 달라질 수 있습니다.
 
+[npm 패키지](https://www.npmjs.com/package/http-json-contract) · [GitHub 저장소와 예제](https://github.com/IMHOJEONG/http-json-contract)
+
 ## npm으로 설치
 
-Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다. [npm에서 v0.1.0 보기](https://www.npmjs.com/package/http-json-contract/v/0.1.0)
+Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
 
 ```bash
-npm install -D http-json-contract@0.1.0
+npm install -D http-json-contract
 ```
 
 ## 실제 Rust 서버와 첫 계약 테스트 실행

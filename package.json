@@ -1,7 +1,27 @@
 {
   "name": "http-json-contract",
-  "version": "0.1.0",
-  "description": "Verify HTTP JSON responses with the application's existing TypeScript parser.",
+  "version": "0.1.1",
+  "description": "HTTP JSON contract testing with your existing TypeScript parser. Includes Rust and GitHub Actions examples.",
+  "keywords": [
+    "contract-testing",
+    "consumer-contract-testing",
+    "api-testing",
+    "integration-testing",
+    "http",
+    "json",
+    "typescript",
+    "rust",
+    "axum",
+    "nodejs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IMHOJEONG/http-json-contract.git"
+  },
+  "homepage": "https://github.com/IMHOJEONG/http-json-contract#readme",
+  "bugs": {
+    "url": "https://github.com/IMHOJEONG/http-json-contract/issues"
+  },
   "type": "module",
   "files": [
     "dist",

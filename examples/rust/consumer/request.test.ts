@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createJsonContractClient, JsonContractError } from "http-json-contract";
+import { parsePreferences } from "./preferences.ts";
+
+const baseUrl = process.env.API_BASE_URL;
+assert.ok(baseUrl, "API_BASE_URL is required");
+const api = createJsonContractClient({ baseUrl });
+const preferences = { locale: "en-US", emailNotifications: false };
+
+const createPreferenceRequest = {
+  path: "/preferences",
+  method: "POST",
+  headers: { "x-contract-client": "typescript" },
+  json: preferences,
+  expectedStatus: 201,
+};
+
+test("sends a JSON body and custom headers and parses the 201 response", async () => {
+  const result = await api.request(createPreferenceRequest, parsePreferences);
+  assert.deepEqual(result, preferences);
+});
+
+test("accepts an expected 422 with a problem+json body", async () => {
+  const result = await api.request(
+    { ...createPreferenceRequest, headers: {}, expectedStatus: 422 },
+    JSON.parse,
+  );
+  assert.deepEqual(result, { code: "missing_client" });
+});
+
+test("reports the expected and actual status without including the query", async () => {
+  await assert.rejects(
+    api.request(
+      {
+        ...createPreferenceRequest,
+        path: "/preferences?source=test",
+        expectedStatus: 200,
+      },
+      parsePreferences,
+    ),
+    {
+      name: "JsonContractError",
+      code: "UNEXPECTED_STATUS",
+      method: "POST",
+      path: "/preferences",
+      expectedStatus: 200,
+      status: 201,
+    },
+  );
+});
+
+test("reports the media type when the server returns plain text", async () => {
+  await assert.rejects(api.get("/health", JSON.parse), {
+    code: "UNEXPECTED_CONTENT_TYPE",
+    status: 200,
+    contentType: /^text\/plain\b/,
+  });
+});
+
+test("preserves the cause from an asynchronous consumer parser", async () => {
+  const cause = new Error("invalid preferences");
+  await assert.rejects(
+    api.get("/preferences", async () => {
+      throw cause;
+    }),
+    (error) => {
+      assert.ok(error instanceof JsonContractError);
+      assert.equal(error.code, "PARSER_ERROR");
+      assert.equal(error.status, 200);
+      assert.equal(error.cause, cause);
+      return true;
+    },
+  );
+});
+
+test("reports JSON serialization errors before sending the request", async () => {
+  await assert.rejects(
+    api.request({ ...createPreferenceRequest, json: { big: 1n } }, JSON.parse),
+    (error) => {
+      assert.ok(error instanceof JsonContractError);
+      assert.equal(error.code, "INVALID_REQUEST");
+      assert.ok(error.cause instanceof TypeError);
+      return true;
+    },
+  );
+});
+
+test("reports a timeout when the server does not send a response", async () => {
+  const impatient = createJsonContractClient({ baseUrl, timeoutMs: 100 });
+  await assert.rejects(impatient.get("/slow", JSON.parse), {
+    code: "TIMEOUT",
+    method: "GET",
+    path: "/slow",
+  });
+});
+
+test("reports a response body error before calling the consumer parser", async () => {
+  let parsed = false;
+  await assert.rejects(
+    api.get("/corrupt-response", () => {
+      parsed = true;
+    }),
+    (error) => {
+      assert.ok(error instanceof JsonContractError);
+      assert.equal(error.code, "RESPONSE_BODY_ERROR");
+      assert.equal(error.status, 200);
+      assert.equal(error.contentType, "application/json");
+      assert.ok(error.cause instanceof Error);
+      return true;
+    },
+  );
+  assert.equal(parsed, false);
+});

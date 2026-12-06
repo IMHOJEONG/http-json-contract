@@ -40,7 +40,7 @@ if [[ ! -s "$scratch/server.url" ]]; then
   exit 1
 fi
 
-if ! API_BASE_URL="$(< "$scratch/server.url")" node --test "$scratch/consumer/contract.test.ts"; then
+if ! API_BASE_URL="$(< "$scratch/server.url")" node --test "$scratch/consumer/"*.test.ts; then
   cat "$scratch/server.err" >&2
   exit 1
 fi

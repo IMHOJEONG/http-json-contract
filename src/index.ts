@@ -3,14 +3,73 @@ export interface JsonContractOptions {
   timeoutMs?: number;
 }
 
+export interface JsonContractRequest {
+  path: string;
+  method?: string;
+  headers?: HeadersInit;
+  json?: unknown;
+  expectedStatus?: number;
+}
+
 export interface JsonContractClient {
   get<T>(path: string, parse: (body: string) => T | Promise<T>): Promise<T>;
+}
+
+export interface JsonContractRequestClient extends JsonContractClient {
+  request<T>(
+    options: JsonContractRequest,
+    parse: (body: string) => T | Promise<T>,
+  ): Promise<T>;
+}
+
+export type JsonContractErrorCode =
+  | "INVALID_REQUEST"
+  | "REQUEST_FAILED"
+  | "TIMEOUT"
+  | "UNEXPECTED_STATUS"
+  | "UNEXPECTED_CONTENT_TYPE"
+  | "RESPONSE_BODY_ERROR"
+  | "PARSER_ERROR";
+
+interface FailureDetails {
+  method: string;
+  path: string;
+  expectedStatus: number;
+  status?: number;
+  contentType?: string | null;
+  cause?: unknown;
+}
+
+export class JsonContractError extends Error {
+  readonly code: JsonContractErrorCode;
+  readonly method: string;
+  readonly path: string;
+  readonly expectedStatus: number;
+  readonly status: number | undefined;
+  readonly contentType: string | null | undefined;
+
+  constructor(
+    code: JsonContractErrorCode,
+    message: string,
+    details: FailureDetails,
+  ) {
+    super(`${details.method} ${details.path}: ${message}`, {
+      cause: details.cause,
+    });
+    this.name = "JsonContractError";
+    this.code = code;
+    this.method = details.method;
+    this.path = details.path;
+    this.expectedStatus = details.expectedStatus;
+    this.status = details.status;
+    this.contentType = details.contentType;
+  }
 }
 
 export function createJsonContractClient({
   baseUrl,
   timeoutMs = 5_000,
-}: JsonContractOptions): JsonContractClient {
+}: JsonContractOptions): JsonContractRequestClient {
   const base = new URL(baseUrl);
   if (
     !["http:", "https:"].includes(base.protocol) ||
@@ -28,71 +87,131 @@ export function createJsonContractClient({
     );
   }
 
+  const request: JsonContractRequestClient["request"] = async (
+    { path, method = "GET", headers: inputHeaders, json, expectedStatus = 200 },
+    parse,
+  ) => {
+    const url = new URL(path, base);
+    if (
+      !path.startsWith("/") ||
+      url.origin !== base.origin ||
+      url.username ||
+      url.password ||
+      url.href.includes("#")
+    ) {
+      throw new TypeError(
+        "path must be a same-origin URL path without a fragment",
+      );
+    }
+
+    const requestDetails = { method, path: url.pathname, expectedStatus };
+    if (
+      !Number.isInteger(expectedStatus) ||
+      expectedStatus < 200 ||
+      expectedStatus > 599
+    ) {
+      throw new JsonContractError(
+        "INVALID_REQUEST",
+        "expectedStatus must be an integer between 200 and 599",
+        requestDetails,
+      );
+    }
+
+    const signal = AbortSignal.timeout(timeoutMs);
+    let httpRequest: Request;
+    try {
+      const headers = new Headers(inputHeaders);
+      if (!headers.has("accept")) headers.set("accept", "application/json");
+
+      let body: string | undefined;
+      if (json !== undefined) {
+        body = JSON.stringify(json);
+        if (body === undefined) {
+          throw new TypeError("json must serialize to a JSON value");
+        }
+        if (!headers.has("content-type")) {
+          headers.set("content-type", "application/json");
+        }
+      }
+
+      httpRequest = new Request(url, {
+        method,
+        headers,
+        body,
+        redirect: "manual",
+        signal,
+      });
+    } catch (cause) {
+      throw new JsonContractError(
+        "INVALID_REQUEST",
+        "could not prepare the request",
+        { ...requestDetails, cause },
+      );
+    }
+
+    requestDetails.method = httpRequest.method;
+    let response: Response;
+    try {
+      response = await fetch(httpRequest);
+    } catch (cause) {
+      throw new JsonContractError(
+        signal.aborted ? "TIMEOUT" : "REQUEST_FAILED",
+        signal.aborted ? "request timed out" : "request failed",
+        { ...requestDetails, cause },
+      );
+    }
+
+    const { status } = response;
+    const contentType = response.headers.get("content-type");
+    const responseDetails = { ...requestDetails, status, contentType };
+    if (status !== expectedStatus) {
+      await response.body?.cancel().catch(() => {});
+      throw new JsonContractError(
+        "UNEXPECTED_STATUS",
+        `expected HTTP ${expectedStatus}, received ${status}`,
+        responseDetails,
+      );
+    }
+
+    const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+    if (
+      mediaType !== "application/json" &&
+      !/^application\/[\w.+-]+\+json$/.test(mediaType ?? "")
+    ) {
+      await response.body?.cancel().catch(() => {});
+      throw new JsonContractError(
+        "UNEXPECTED_CONTENT_TYPE",
+        `expected JSON, received ${contentType ?? "no content type"}`,
+        responseDetails,
+      );
+    }
+
+    let raw: string;
+    try {
+      raw = await response.text();
+    } catch (cause) {
+      throw new JsonContractError(
+        signal.aborted ? "TIMEOUT" : "RESPONSE_BODY_ERROR",
+        signal.aborted ? "request timed out" : "could not read the response body",
+        { ...responseDetails, cause },
+      );
+    }
+
+    try {
+      return await parse(raw);
+    } catch (cause) {
+      throw new JsonContractError(
+        "PARSER_ERROR",
+        "consumer parser rejected the response",
+        { ...responseDetails, cause },
+      );
+    }
+  };
+
   return {
-    async get<T>(
-      path: string,
-      parse: (body: string) => T | Promise<T>,
-    ): Promise<T> {
-      const url = new URL(path, base);
-      if (
-        !path.startsWith("/") ||
-        url.origin !== base.origin ||
-        url.href.includes("#")
-      ) {
-        throw new TypeError(
-          "path must be a same-origin URL path without a fragment",
-        );
-      }
-
-      const endpoint = "GET " + url.pathname;
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          headers: { accept: "application/json" },
-          redirect: "manual",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (cause) {
-        throw new Error(endpoint + ": request failed", { cause });
-      }
-
-      if (response.status !== 200) {
-        await response.body?.cancel().catch(() => {});
-        throw new Error(
-          endpoint + ": expected HTTP 200, received " + response.status,
-        );
-      }
-
-      const contentType = response.headers.get("content-type");
-      const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
-      if (
-        mediaType !== "application/json" &&
-        !/^application\/[\w.+-]+\+json$/.test(mediaType ?? "")
-      ) {
-        await response.body?.cancel().catch(() => {});
-        throw new Error(
-          endpoint +
-            ": expected JSON, received " +
-            (contentType ?? "no content type"),
-        );
-      }
-
-      let raw: string;
-      try {
-        raw = await response.text();
-      } catch (cause) {
-        throw new Error(endpoint + ": could not read the response body", {
-          cause,
-        });
-      }
-
-      try {
-        return await parse(raw);
-      } catch (cause) {
-        throw new Error(endpoint + ": consumer parser rejected the response", {
-          cause,
-        });
-      }
+    request,
+    get(path, parse) {
+      return request({ path }, parse);
     },
   };
 }

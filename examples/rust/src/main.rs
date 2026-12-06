@@ -1,6 +1,7 @@
 use axum::{
     Json, Router,
     extract::Query,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -42,10 +43,10 @@ struct PreferencesQuery {
     rename_field: Option<bool>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Preferences {
-    locale: &'static str,
+struct Preferences<T = &'static str> {
+    locale: T,
     email_notifications: bool,
 }
 
@@ -55,28 +56,90 @@ struct RenamedPreferences {
     email_notifications: bool,
 }
 
-async fn preferences(Query(query): Query<PreferencesQuery>) -> Response {
-    let prefs = Preferences {
-        locale: "ko-KR",
-        email_notifications: false,
-    };
+const DEFAULT_PREFERENCES: Preferences = Preferences {
+    locale: "ko-KR",
+    email_notifications: false,
+};
 
+async fn preferences(Query(query): Query<PreferencesQuery>) -> Response {
     if query.rename_field == Some(true) {
         Json(RenamedPreferences {
-            locale: prefs.locale,
-            email_notifications: prefs.email_notifications,
+            locale: DEFAULT_PREFERENCES.locale,
+            email_notifications: DEFAULT_PREFERENCES.email_notifications,
         })
         .into_response()
     } else {
-        Json(prefs).into_response()
+        Json(DEFAULT_PREFERENCES).into_response()
     }
+}
+
+#[derive(Serialize)]
+struct PreferencesV2 {
+    #[serde(flatten)]
+    preferences: Preferences,
+    theme: &'static str,
+}
+
+async fn preferences_v2(query: Query<PreferencesQuery>) -> Response {
+    if query.rename_field == Some(true) {
+        return preferences(query).await;
+    }
+
+    Json(PreferencesV2 {
+        preferences: DEFAULT_PREFERENCES,
+        theme: "system",
+    })
+    .into_response()
+}
+
+#[derive(Serialize)]
+struct PreferenceProblem {
+    code: &'static str,
+}
+
+async fn create_preferences(
+    headers: HeaderMap,
+    Json(preferences): Json<Preferences<String>>,
+) -> Response {
+    if headers
+        .get("x-contract-client")
+        .and_then(|value| value.to_str().ok())
+        != Some("typescript")
+    {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            [("content-type", "application/problem+json")],
+            Json(PreferenceProblem {
+                code: "missing_client",
+            }),
+        )
+            .into_response();
+    }
+
+    (StatusCode::CREATED, Json(preferences)).into_response()
 }
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let app = Router::new()
         .route("/documents", get(documents))
-        .route("/preferences", get(preferences));
+        .route("/preferences", get(preferences).post(create_preferences))
+        .route("/v1/preferences", get(preferences))
+        .route("/v2/preferences", get(preferences_v2))
+        .route("/health", get(|| async { "ok" }))
+        .route(
+            "/corrupt-response",
+            get(|| async {
+                (
+                    [
+                        ("content-type", "application/json"),
+                        ("content-encoding", "gzip"),
+                    ],
+                    "{}",
+                )
+            }),
+        )
+        .route("/slow", get(std::future::pending::<Json<Preferences>>));
     #[cfg(feature = "browser-demo")]
     let app = browser::serve(app);
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_owned());

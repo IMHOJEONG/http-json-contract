@@ -80,6 +80,46 @@ RENAME_FIELD=1 node --test preferences.contract.test.mts
 - `client.get(path, parse)`는 같은 origin의 경로와 동기 또는 비동기 파서를 받습니다. 경로에 쿼리 문자열을 붙일 수 있습니다.
 - HTTP 200과 `application/json` 또는 `application/*+json`을 확인한 뒤 응답 본문 원문을 파서에 전달합니다. 반환 타입은 파서에서 추론되며, 앱이 어떤 값에 의존하는지는 각 테스트에서 단언합니다.
 
+### 요청 API (v0.1.2)
+
+`client.request(options, parse)`는 `path`와 함께 `method`, `headers`, `json`, `expectedStatus`를 받습니다. 기본 메서드와 상태 코드는 `GET`과 `200`입니다. `json`을 넘기면 JSON으로 직렬화하고 `Content-Type`의 기본값으로 `application/json`을 사용합니다. `Accept`의 기본값은 `application/json`입니다. 아래 `api`와 `parsePreferences`는 앞의 테스트에서 가져옵니다.
+
+```ts
+const preferences = await api.request(
+  {
+    path: "/preferences",
+    method: "POST",
+    headers: { "x-contract-client": "typescript" },
+    json: { locale: "en-US", emailNotifications: false },
+    expectedStatus: 201,
+  },
+  parsePreferences,
+);
+assert.equal(preferences.emailNotifications, false);
+```
+
+`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. 응답은 지정한 상태 코드와 JSON 미디어 타입을 충족해야 하며, `application/problem+json`도 지원합니다. `204 No Content`와 `HEAD`처럼 본문이 없는 응답은 이 버전의 JSON 계약 검사 범위 밖입니다. 타임아웃은 네트워크 요청과 응답 본문 읽기에 적용됩니다. [요청 테스트](examples/rust/consumer/request.test.ts)
+
+`createJsonContractClient()`는 `get()`과 `request()`가 있는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
+
+### 실패 원인 분류
+
+`JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 에러에는 `method`, 쿼리를 제외한 `path`, `expectedStatus`가 들어갑니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 기존처럼 `TypeError` 또는 `RangeError`로 보고합니다.
+
+| 코드 | 의미 |
+| --- | --- |
+| `INVALID_REQUEST` | 요청 구성 또는 JSON 직렬화 실패 |
+| `REQUEST_FAILED` | 네트워크나 전송 실패 |
+| `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
+| `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
+| `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
+| `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
+| `PARSER_ERROR` | 소비자 파서 실행 실패 |
+
+### Rust 응답 버전 비교
+
+`GET /v1/preferences`와 `GET /v2/preferences`에 같은 `parsePreferences`를 적용하고 앱이 사용하는 `locale`과 `emailNotifications`를 비교합니다. v2에 추가된 `theme`은 기존 앱의 동작을 유지하므로 통과합니다. v2의 `emailNotifications`를 `email_notifications`로 바꾸면 기존 파서가 기본값 `true`를 반환하므로 실패합니다. [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
 ## GitHub Actions에서 실행
 
 [워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. [`.node-version`](.node-version)의 Node.js와 Rust 1.96.0을 설치한 뒤, 아래 명령을 실행합니다.
@@ -92,7 +132,7 @@ RENAME_FIELD=1 node --test preferences.contract.test.mts
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 패키지를 빌드하고 생성한 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 실제 Rust 서버를 실행해 준비된 주소를 `API_BASE_URL`로 넘기고, 테스트가 끝나면 서버를 종료합니다. [예제 테스트](examples/rust/consumer/contract.test.ts)는 큰 문서 ID와 `null`·필드 누락을 구분하고, 알림 수신 거부를 유지하며, 필드 이름을 변경하면 정확한 단언 오류가 발생하는지 확인합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다.
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 실제 Rust 서버의 주소를 `API_BASE_URL`로 넘기고, 소비자의 모든 `*.test.ts`를 실행한 뒤 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
 
 ## 브라우저 데모
 

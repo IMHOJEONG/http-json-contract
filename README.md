@@ -4,6 +4,8 @@ Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱�
 
 [npm 패키지](https://www.npmjs.com/package/http-json-contract) · [GitHub 저장소와 예제](https://github.com/IMHOJEONG/http-json-contract)
 
+[본문 없는 응답과 오류 코드](#본문-없는-응답-계약)
+
 ## npm으로 설치
 
 Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
@@ -104,9 +106,23 @@ assert.equal(preferences.emailNotifications, false);
 
 ### 본문 없는 응답 계약
 
-`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch 응답의 본문이 비어 있는지 확인하고 `{ status, headers }`를 반환합니다. `204`는 `expectedStatus: 204`로 지정합니다. `HEAD`와 빈 `200 OK` 응답에는 기본 기대 상태 코드 `200`을 사용할 수 있습니다. 앱이 의존하는 헤더는 반환값에서 검사합니다. [빈 200·204·HEAD 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
+`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch에서 읽을 수 있는 응답 본문을 확인합니다. 본문이 비어 있으면 `{ status, headers }`를 반환합니다. **v0.1.3부터 본문이 비어 있는 `200 OK`도 통과합니다.**
+
+| 응답 | 설정 또는 결과 |
+| --- | --- |
+| 본문이 빈 `200 OK` | 기본 기대 상태 코드인 `200`으로 통과 |
+| `204 No Content` | `expectedStatus: 204`를 지정하면 통과 |
+| 본문이 없는 `HEAD 200` | `method: "HEAD"`로 요청하고 반환값에서 응답 헤더 확인 |
+| 본문에 데이터가 있음 | `UNEXPECTED_RESPONSE_BODY` |
+| 응답 스트림을 읽는 중 오류 발생 | `RESPONSE_BODY_ERROR` |
+| 응답 본문 읽기 시간 초과 | `TIMEOUT` |
+
+아래 예제는 Rust 서버에서 빈 `200 OK`, `204`, `HEAD` 응답을 확인합니다. [실제 Rust 서버를 사용하는 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
 
 ```ts
+const empty = await api.requestWithoutBody({ path: "/empty-response" });
+assert.equal(empty.status, 200);
+
 const deleted = await api.requestWithoutBody({
   path: "/documents/42",
   method: "DELETE",

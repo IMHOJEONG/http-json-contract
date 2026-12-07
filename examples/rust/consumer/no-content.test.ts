@@ -26,6 +26,12 @@ test("checks representation headers from HEAD without parsing JSON", async () =>
   assert.equal(response.headers.get("cache-control"), "max-age=60");
 });
 
+test("accepts a 200 response with an empty body", async () => {
+  const response = await api.requestWithoutBody({ path: "/empty-response" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-length"), "0");
+});
+
 test("reports a status mismatch for a response without a body", async () => {
   await assert.rejects(
     api.requestWithoutBody({ path: "/documents/42", method: "DELETE" }),
@@ -38,6 +44,14 @@ test("reports a JSON response where the contract expects no body", async () => {
     code: "UNEXPECTED_RESPONSE_BODY",
     method: "GET",
     path: "/documents",
+    status: 200,
+  });
+});
+
+test("distinguishes a broken response stream from a nonempty body", async () => {
+  await assert.rejects(api.requestWithoutBody({ path: "/corrupt-response" }), {
+    code: "RESPONSE_BODY_ERROR",
+    path: "/corrupt-response",
     status: 200,
   });
 });

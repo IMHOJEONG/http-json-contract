@@ -79,6 +79,38 @@ export class JsonContractError extends Error {
   }
 }
 
+async function readResponseBody<T>(
+  read: () => Promise<T>,
+  signal: AbortSignal,
+  details: FailureDetails,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    throw new JsonContractError(
+      signal.aborted ? "TIMEOUT" : "RESPONSE_BODY_ERROR",
+      signal.aborted ? "request timed out" : "could not read the response body",
+      { ...details, cause },
+    );
+  }
+}
+
+async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return false;
+      if (chunk.value.byteLength > 0) {
+        await reader.cancel().catch(() => {});
+        return true;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export function createJsonContractClient({
   baseUrl,
   timeoutMs = 5_000,
@@ -216,16 +248,11 @@ export function createJsonContractClient({
       );
     }
 
-    let raw: string;
-    try {
-      raw = await response.text();
-    } catch (cause) {
-      throw new JsonContractError(
-        signal.aborted ? "TIMEOUT" : "RESPONSE_BODY_ERROR",
-        signal.aborted ? "request timed out" : "could not read the response body",
-        { ...responseDetails, cause },
-      );
-    }
+    const raw = await readResponseBody(
+      () => response.text(),
+      signal,
+      responseDetails,
+    );
 
     try {
       return await parse(raw);
@@ -241,9 +268,12 @@ export function createJsonContractClient({
   return {
     request,
     async requestWithoutBody(options) {
-      const { response, responseDetails } = await send(options);
-      if (response.body !== null) {
-        await response.body.cancel().catch(() => {});
+      const { response, signal, responseDetails } = await send(options);
+      const body = response.body;
+      if (
+        body &&
+        (await readResponseBody(() => hasBodyBytes(body), signal, responseDetails))
+      ) {
         throw new JsonContractError(
           "UNEXPECTED_RESPONSE_BODY",
           "expected a response without a body",

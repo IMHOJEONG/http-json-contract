@@ -104,7 +104,7 @@ assert.equal(preferences.emailNotifications, false);
 
 ### 본문 없는 응답 계약
 
-`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch 응답에 본문 스트림이 없는지 확인하고 `{ status, headers }`를 반환합니다. `204`는 `expectedStatus: 204`로 지정합니다. `HEAD`의 기대 상태 코드는 기본값인 `200`을 사용할 수 있습니다. 앱이 의존하는 헤더를 테스트에서 단언합니다. [204·HEAD 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
+`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch 응답의 본문이 비어 있는지 확인하고 `{ status, headers }`를 반환합니다. `204`는 `expectedStatus: 204`로 지정합니다. `HEAD`와 빈 `200 OK` 응답에는 기본 기대 상태 코드 `200`을 사용할 수 있습니다. 앱이 의존하는 헤더는 반환값에서 검사합니다. [빈 200·204·HEAD 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
 
 ```ts
 const deleted = await api.requestWithoutBody({
@@ -132,7 +132,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
-| `UNEXPECTED_RESPONSE_BODY` | 본문 없는 응답을 기대했지만 본문 스트림이 반환됨 |
+| `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
 | `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 

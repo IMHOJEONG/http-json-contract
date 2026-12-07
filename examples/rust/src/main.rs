@@ -146,6 +146,10 @@ async fn main() -> std::io::Result<()> {
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
         .route(
+            "/empty-response",
+            get(|| async { (StatusCode::OK, [("content-length", "0")]) }),
+        )
+        .route(
             "/corrupt-response",
             get(|| async {
                 (

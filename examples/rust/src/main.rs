@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::Query,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
@@ -107,7 +107,13 @@ struct PreferenceProblem {
     code: &'static str,
 }
 
+#[derive(Deserialize)]
+struct CreatePreferencesQuery {
+    omit_location: Option<bool>,
+}
+
 async fn create_preferences(
+    Query(query): Query<CreatePreferencesQuery>,
     headers: HeaderMap,
     Json(preferences): Json<Preferences<String>>,
 ) -> Response {
@@ -126,7 +132,13 @@ async fn create_preferences(
             .into_response();
     }
 
-    (StatusCode::CREATED, Json(preferences)).into_response()
+    let mut response = (StatusCode::CREATED, Json(preferences)).into_response();
+    if query.omit_location != Some(true) {
+        response
+            .headers_mut()
+            .insert("location", HeaderValue::from_static("/preferences"));
+    }
+    response
 }
 
 #[tokio::main]

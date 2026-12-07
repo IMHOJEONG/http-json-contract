@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, JsonContractError } from "http-json-contract";
+import {
+  createJsonContractClient,
+  JsonContractError,
+  type JsonContractRequestClient,
+} from "http-json-contract";
 import { parsePreferences } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -17,8 +21,43 @@ const createPreferenceRequest = {
 };
 
 test("sends a JSON body and custom headers and parses the 201 response", async () => {
-  const result = await api.request(createPreferenceRequest, parsePreferences);
+  const client: JsonContractRequestClient = {
+    get: api.get,
+    request: api.request,
+    requestWithoutBody: api.requestWithoutBody,
+  };
+  const result = await client.request(createPreferenceRequest, parsePreferences);
   assert.deepEqual(result, preferences);
+});
+
+test("returns parsed data, status, and Location with a JSON response", async () => {
+  const response = await api.requestWithMetadata(
+    createPreferenceRequest,
+    async (body) => parsePreferences(body),
+  );
+  assert.equal(response.data.emailNotifications, false);
+  assert.deepEqual(response.data, preferences);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("location"), "/preferences");
+});
+
+test("detects a missing Location with the same 201 status and JSON data", async () => {
+  const response = await api.requestWithMetadata(
+    { ...createPreferenceRequest, path: "/preferences?omit_location=true" },
+    parsePreferences,
+  );
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.data, preferences);
+  assert.throws(
+    () =>
+      assert.equal(response.headers.get("location"), "/preferences", "Location"),
+    {
+      code: "ERR_ASSERTION",
+      actual: null,
+      expected: "/preferences",
+      message: /Location/,
+    },
+  );
 });
 
 test("accepts an expected 422 with a problem+json body", async () => {

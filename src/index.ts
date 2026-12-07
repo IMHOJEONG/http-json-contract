@@ -30,6 +30,17 @@ export interface JsonContractRequestClient extends JsonContractClient {
   ): Promise<JsonContractResponseMetadata>;
 }
 
+export interface JsonContractResponse<T> extends JsonContractResponseMetadata {
+  readonly data: T;
+}
+
+export interface JsonContractMetadataClient extends JsonContractRequestClient {
+  requestWithMetadata<T>(
+    options: JsonContractRequest,
+    parse: (body: string) => T | Promise<T>,
+  ): Promise<JsonContractResponse<T>>;
+}
+
 export type JsonContractErrorCode =
   | "INVALID_REQUEST"
   | "REQUEST_FAILED"
@@ -114,7 +125,7 @@ async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> 
 export function createJsonContractClient({
   baseUrl,
   timeoutMs = 5_000,
-}: JsonContractOptions): JsonContractRequestClient {
+}: JsonContractOptions): JsonContractMetadataClient {
   const base = new URL(baseUrl);
   if (
     !["http:", "https:"].includes(base.protocol) ||
@@ -229,7 +240,7 @@ export function createJsonContractClient({
     return { response, signal, responseDetails };
   }
 
-  const request: JsonContractRequestClient["request"] = async (
+  const requestWithMetadata: JsonContractMetadataClient["requestWithMetadata"] = async (
     options,
     parse,
   ) => {
@@ -256,7 +267,8 @@ export function createJsonContractClient({
     );
 
     try {
-      return await parse(raw);
+      const data = await parse(raw);
+      return { data, status: response.status, headers: response.headers };
     } catch (cause) {
       throw new JsonContractError(
         "PARSER_ERROR",
@@ -266,8 +278,14 @@ export function createJsonContractClient({
     }
   };
 
+  const request: JsonContractRequestClient["request"] = async (options, parse) => {
+    const { data } = await requestWithMetadata(options, parse);
+    return data;
+  };
+
   return {
     request,
+    requestWithMetadata,
     async requestWithoutBody(options) {
       const { response, signal, responseDetails } = await send(options);
       const body = response.body;

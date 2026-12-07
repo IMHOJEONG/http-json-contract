@@ -4,7 +4,7 @@ Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱�
 
 [npm 패키지](https://www.npmjs.com/package/http-json-contract) · [GitHub 저장소와 예제](https://github.com/IMHOJEONG/http-json-contract)
 
-[본문 없는 응답과 오류 코드](#본문-없는-응답-계약)
+[본문 없는 응답과 오류 코드](#본문-없는-응답-계약) · [개선 이력과 다음 작업](docs/improvements.md)
 
 ## npm으로 설치
 
@@ -102,7 +102,29 @@ assert.equal(preferences.emailNotifications, false);
 
 `expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`는 `application/json`과 `application/problem+json` 같은 `application/*+json`을 지원합니다. v0.1.3부터 `application/vnd.acme!problem+json`처럼 미디어 하위 유형에 `!`, `#`, `$`, `&`, `^`가 포함된 경우에도 파서를 호출합니다. [요청 테스트](examples/rust/consumer/request.test.ts) · [RFC 6838의 미디어 타입 이름 규칙](https://www.rfc-editor.org/rfc/rfc6838.html#section-4.2)
 
-`createJsonContractClient()`는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
+`createJsonContractClient()`는 v0.1.3부터 `JsonContractMetadataClient`를 반환합니다. 직접 만든 테스트 더블에는 필요한 메서드에 따라 `JsonContractClient` 또는 `JsonContractRequestClient` 타입을 사용할 수 있습니다.
+
+### JSON 본문과 응답 헤더 계약 (v0.1.3)
+
+`client.requestWithMetadata(options, parse)`는 파싱한 `data`와 HTTP `status`, Fetch `headers`를 함께 반환합니다. 상태 코드와 JSON 미디어 타입, 본문 파싱은 `request()`와 같은 기준으로 확인합니다. 앱이 의존하는 헤더 값은 테스트에서 단언합니다.
+
+```ts
+const { data, status, headers } = await api.requestWithMetadata(
+  {
+    path: "/preferences",
+    method: "POST",
+    headers: { "x-contract-client": "typescript" },
+    json: { locale: "en-US", emailNotifications: false },
+    expectedStatus: 201,
+  },
+  parsePreferences,
+);
+assert.equal(status, 201);
+assert.equal(data.emailNotifications, false);
+assert.equal(headers.get("location"), "/preferences");
+```
+
+Rust 예제에서 `?omit_location=true`를 붙이면 같은 `201`과 JSON을 보냅니다. 헤더가 빠져 `headers.get("location")`은 `null`을 반환하고 마지막 단언이 실패합니다. [헤더 계약 테스트](examples/rust/consumer/request.test.ts)
 
 ### 본문 없는 응답 계약
 

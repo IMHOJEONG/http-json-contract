@@ -292,10 +292,23 @@ test("reports a timeout when a limited response stalls before the byte limit", a
     maxResponseBytes: 64,
     timeoutMs: 1_000,
   });
-  await assert.rejects(limited.get("/stalled-response", JSON.parse), {
-    code: "TIMEOUT",
-    status: 200,
-    path: "/stalled-response",
+  const startedAt = performance.now();
+  await assert.rejects(limited.get("/stalled-response", JSON.parse), (error) => {
+    assert.ok(error instanceof JsonContractError);
+    assert.equal(error.code, "TIMEOUT");
+    assert.equal(error.status, 200);
+    assert.equal(error.path, "/stalled-response");
+    const causes = [];
+    let cause: unknown = error.cause;
+    while (cause instanceof Error) {
+      causes.push({ name: cause.name, code: "code" in cause ? cause.code : undefined });
+      cause = cause.cause;
+    }
+    console.log("observed timeout", JSON.stringify({
+      elapsedMs: Math.round(performance.now() - startedAt),
+      causes,
+    }));
+    return true;
   });
 });
 

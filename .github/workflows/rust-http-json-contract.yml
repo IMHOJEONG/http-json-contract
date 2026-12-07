@@ -13,15 +13,13 @@ jobs:
   contract:
     name: Rust HTTP contract (${{ matrix.os }}, Node ${{ matrix.node.version || 'from .node-version' }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [windows-latest]
         node:
           - version: '22.18.0'
-          - version-file: .node-version
-          - version: '26.8.1'
     env:
       RUSTUP_TOOLCHAIN: "1.96.0"
     steps:

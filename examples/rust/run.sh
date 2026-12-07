@@ -70,3 +70,5 @@ if ! node --test "$scratch/consumer/"*.test.ts; then
   cat "$scratch/baseline.err" "$scratch/candidate.err" >&2
   exit 1
 fi
+
+node --expose-gc --input-type=module < "$example_dir/timeout-probe.mjs"

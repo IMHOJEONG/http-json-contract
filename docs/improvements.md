@@ -32,6 +32,18 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 - [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
 - [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
 
+### 중복 Content-Type 교차 플랫폼 결과
+
+`70dd466`의 GitHub Actions와 macOS Apple Silicon 로컬 검증을 기록했습니다. 완료한 CI 조합에서 설치본 타입 검사와 실제 Rust 계약 테스트 40개가 각각 통과했습니다. macOS의 남은 CI 조합은 같은 Node 버전에서 로컬 검증을 마쳤습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/70dd4661db9a514601872469373d0526563e8195) · [CI 실행 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
+| macOS | 로컬 40개 통과 · CI 대기 | CI 40개 통과 | 로컬 40개 통과 · CI 대기 |
+| Linux | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
+
+npm용과 GitHub Packages용 후보 tarball을 각각 설치한 로컬 검증도 40개씩 통과했습니다. Windows Node 22.18.0의 한 실행에서는 기존 응답 본문 타임아웃 테스트가 약 303초 걸린 뒤 통과했습니다. [Windows Node 22.18.0 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109695)
+
 ## 다음 작업
 
 - **테스트 사례 이름을 CI 예제에 적용.** 같은 경로에서 쿼리만 다른 두 실패가 동일하게 표시되는 것을 확인했습니다. 각 테스트 이름으로 사례를 구분하고 오류 메시지에 쿼리 값이 나타나지 않는 것이 완료 기준입니다.

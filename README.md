@@ -126,6 +126,20 @@ assert.equal(headers.get("location"), "/preferences");
 
 Rust 예제에서 `?omit_location=true`를 붙이면 같은 `201`과 JSON을 보냅니다. 헤더가 빠져 `headers.get("location")`은 `null`을 반환하고 마지막 단언이 실패합니다. [헤더 계약 테스트](examples/rust/consumer/request.test.ts)
 
+### JSON 응답 크기 제한 (v0.1.3)
+
+`createJsonContractClient()`에 양의 안전 정수인 `maxResponseBytes`를 지정하면 `get()`, `request()`, `requestWithMetadata()`가 읽을 수 있는 JSON 본문 크기를 제한합니다. 기본값은 제한 없음입니다.
+
+```ts
+const limited = createJsonContractClient({
+  baseUrl,
+  maxResponseBytes: 64 * 1024,
+});
+const preferences = await limited.get("/preferences", parsePreferences);
+```
+
+Fetch에서 전달받는 실제 본문 바이트를 누적하므로 `Content-Length`가 없는 응답도 검사합니다. gzip 응답은 압축을 푼 뒤의 바이트를 셉니다. 한도와 같은 크기까지 허용하며, 한도를 초과하면 스트림 읽기를 취소하고 파서 실행 전에 `RESPONSE_TOO_LARGE`를 보고합니다. 한도에 닿기 전에 본문 읽기 시간이 초과되면 `TIMEOUT`을 보고합니다. [응답 크기 회귀 테스트](examples/rust/consumer/request.test.ts)
+
 ### 본문 없는 응답 계약
 
 `client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch에서 읽을 수 있는 응답 본문을 확인합니다. 본문이 비어 있으면 `{ status, headers }`를 반환합니다. **v0.1.3부터 본문이 비어 있는 `200 OK`도 통과합니다.**
@@ -171,6 +185,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
+| `RESPONSE_TOO_LARGE` | JSON 응답 본문이 설정한 바이트 한도를 초과함 |
 | `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 또는 JSON 본문의 잘못된 UTF-8 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 

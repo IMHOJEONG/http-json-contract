@@ -190,3 +190,89 @@ test("rejects malformed UTF-8 before calling the JSON parser", async () => {
   );
   assert.equal(parsed, false);
 });
+
+test("accepts response bodies below and at the byte limit and rejects one byte over", async () => {
+  const expected = "한글 😀 �";
+  const byteLength = Buffer.byteLength(JSON.stringify(expected));
+  const below = createJsonContractClient({ baseUrl, maxResponseBytes: byteLength + 1 });
+  const exact = createJsonContractClient({ baseUrl, maxResponseBytes: byteLength });
+  const over = createJsonContractClient({ baseUrl, maxResponseBytes: byteLength - 1 });
+
+  assert.equal(await below.get("/unicode-response", JSON.parse), expected);
+  assert.equal(await exact.get("/unicode-response", JSON.parse), expected);
+  await assert.rejects(over.get("/unicode-response", JSON.parse), {
+    code: "RESPONSE_TOO_LARGE",
+    status: 200,
+    path: "/unicode-response",
+  });
+});
+
+test("stops reading an oversized stream before it ends or times out", async () => {
+  const path = "/oversized-stream";
+  const preview = await fetch(new URL(path, baseUrl), {
+    signal: AbortSignal.timeout(1_000),
+  });
+  try {
+    assert.equal(preview.headers.get("content-length"), null);
+  } finally {
+    await preview.body?.cancel();
+  }
+
+  const limited = createJsonContractClient({ baseUrl, maxResponseBytes: 12 });
+  let parsed = false;
+  await assert.rejects(
+    limited.request({ path }, (body) => {
+      parsed = true;
+      return JSON.parse(body);
+    }),
+    {
+      code: "RESPONSE_TOO_LARGE",
+      status: 200,
+      path,
+      message: /12-byte limit/,
+    },
+  );
+  assert.equal(parsed, false);
+});
+
+test("applies the byte limit to the decompressed gzip response", async () => {
+  const expected = "한글 😀".repeat(24);
+  const path = "/gzip-response";
+  const exact = createJsonContractClient({
+    baseUrl,
+    maxResponseBytes: Buffer.byteLength(JSON.stringify(expected)),
+  });
+  const response = await exact.requestWithMetadata({ path }, JSON.parse);
+  assert.equal(response.data, expected);
+  assert.equal(response.headers.get("content-encoding"), "gzip");
+  assert.equal(response.headers.get("content-length"), "36");
+
+  const limited = createJsonContractClient({ baseUrl, maxResponseBytes: 64 });
+  await assert.rejects(limited.requestWithMetadata({ path }, JSON.parse), {
+    code: "RESPONSE_TOO_LARGE",
+    status: 200,
+    path,
+  });
+});
+
+test("reports a timeout when a limited response stalls before the byte limit", async () => {
+  const limited = createJsonContractClient({
+    baseUrl,
+    maxResponseBytes: 64,
+    timeoutMs: 1_000,
+  });
+  await assert.rejects(limited.get("/stalled-response", JSON.parse), {
+    code: "TIMEOUT",
+    status: 200,
+    path: "/stalled-response",
+  });
+});
+
+test("rejects invalid maxResponseBytes values at client creation", () => {
+  for (const maxResponseBytes of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => createJsonContractClient({ baseUrl, maxResponseBytes }), {
+      name: "RangeError",
+      message: "maxResponseBytes must be a positive safe integer",
+    });
+  }
+});

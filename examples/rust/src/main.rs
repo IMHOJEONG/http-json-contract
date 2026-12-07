@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 
@@ -70,6 +70,13 @@ const DEFAULT_PREFERENCES: Preferences = Preferences {
     locale: "ko-KR",
     email_notifications: false,
 };
+
+// Gzip-compressed JSON string containing "한글 😀" repeated 24 times.
+const GZIP_JSON: &[u8] = &[
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x53, 0x7a, 0x3b, 0x75, 0xce, 0xab,
+    0x1d, 0x0d, 0x0a, 0x1f, 0xe6, 0xcf, 0x68, 0x18, 0xd1, 0x4c, 0x25, 0x00, 0x80, 0xc4, 0xb0, 0x58,
+    0x0a, 0x01, 0x00, 0x00,
+];
 
 async fn preferences(Query(query): Query<PreferencesQuery>) -> Response {
     if query.rename_field == Some(true) {
@@ -192,6 +199,18 @@ async fn main() -> std::io::Result<()> {
         )
         .route("/unicode-response", get(|| async { Json("한글 😀 �") }))
         .route(
+            "/gzip-response",
+            get(|| async {
+                (
+                    [
+                        ("content-type", "application/json"),
+                        ("content-encoding", "gzip"),
+                    ],
+                    GZIP_JSON,
+                )
+            }),
+        )
+        .route(
             "/invalid-utf8",
             get(|| async {
                 (
@@ -201,6 +220,17 @@ async fn main() -> std::io::Result<()> {
             }),
         )
         .route("/slow", get(std::future::pending::<Json<Preferences>>))
+        .route(
+            "/oversized-stream",
+            get(|| async {
+                let body = stream::iter([Ok::<_, Infallible>("\"12345678"), Ok("abcdefgh")])
+                    .chain(stream::pending());
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(body),
+                )
+            }),
+        )
         .route(
             "/stalled-response",
             get(|| async {

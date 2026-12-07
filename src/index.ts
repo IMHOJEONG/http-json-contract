@@ -1,6 +1,7 @@
 export interface JsonContractOptions {
   baseUrl: string | URL;
   timeoutMs?: number;
+  maxResponseBytes?: number;
 }
 
 export interface JsonContractRequest {
@@ -48,6 +49,7 @@ export type JsonContractErrorCode =
   | "UNEXPECTED_STATUS"
   | "UNEXPECTED_CONTENT_TYPE"
   | "UNEXPECTED_RESPONSE_BODY"
+  | "RESPONSE_TOO_LARGE"
   | "RESPONSE_BODY_ERROR"
   | "PARSER_ERROR";
 
@@ -122,9 +124,50 @@ async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> 
   }
 }
 
+async function readLimitedResponseBody(
+  body: ReadableStream<Uint8Array> | null,
+  maxResponseBytes: number,
+  signal: AbortSignal,
+  details: FailureDetails,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (!body) return new Uint8Array();
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  try {
+    for (;;) {
+      const chunk = await readResponseBody(() => reader.read(), signal, details);
+      if (chunk.done) break;
+
+      byteLength += chunk.value.byteLength;
+      if (byteLength > maxResponseBytes) {
+        void reader.cancel().catch(() => {});
+        throw new JsonContractError(
+          "RESPONSE_TOO_LARGE",
+          `response body exceeded the ${maxResponseBytes}-byte limit`,
+          details,
+        );
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 export function createJsonContractClient({
   baseUrl,
   timeoutMs = 5_000,
+  maxResponseBytes,
 }: JsonContractOptions): JsonContractMetadataClient {
   const base = new URL(baseUrl);
   if (
@@ -141,6 +184,12 @@ export function createJsonContractClient({
     throw new RangeError(
       "timeoutMs must be an integer between 1 and 2147483647",
     );
+  }
+  if (
+    maxResponseBytes !== undefined &&
+    (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1)
+  ) {
+    throw new RangeError("maxResponseBytes must be a positive safe integer");
   }
 
   async function send({
@@ -260,11 +309,19 @@ export function createJsonContractClient({
       );
     }
 
-    const bytes = await readResponseBody(
-      () => response.arrayBuffer(),
-      signal,
-      responseDetails,
-    );
+    const bytes =
+      maxResponseBytes === undefined
+        ? await readResponseBody(
+            () => response.arrayBuffer(),
+            signal,
+            responseDetails,
+          )
+        : await readLimitedResponseBody(
+            response.body,
+            maxResponseBytes,
+            signal,
+            responseDetails,
+          );
 
     let raw: string;
     try {

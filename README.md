@@ -173,7 +173,20 @@ API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 
   node --test examples/rust/consumer/version-compatibility.test.ts
 ```
 
-테스트는 두 서버에 같은 `parsePreferences`를 적용해 앱이 사용하는 `locale`과 `emailNotifications`를 비교합니다. v2에 `theme`을 추가하면 비교가 통과합니다. v2에서 `?rename_field=true`로 필드 이름을 변경하면 기존 파서가 `true`를 반환해 수신 거부가 깨졌음을 검출합니다. [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+#### 배포 순서와 롤백 확인
+
+Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고, TypeScript v2는 `theme`도 필수로 읽습니다. 같은 `GET /preferences`에 네 조합을 실행합니다. [TypeScript 구·신 파서](examples/rust/consumer/preferences.ts) · [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+| Rust 서버 | TypeScript 파서 | 계약 결과 |
+| --- | --- | --- |
+| v1 | v1 | 통과. 기존 환경에서 `locale`과 알림 수신 거부 값이 유지됨 |
+| v2 | v1 | 통과. 서버를 먼저 배포해도 기존 앱 동작이 유지됨 |
+| v1 | v2 | `PARSER_ERROR`. 앱을 먼저 배포하거나 서버만 롤백하면 필수 `theme`이 누락됨 |
+| v2 | v2 | 통과. 새 앱이 `theme: "system"`을 읽음 |
+
+예제는 세 조합의 성공과 Rust v1·TypeScript v2 조합의 실패를 각각 단언합니다. 프로젝트에서 앱 선배포나 서버 단독 롤백을 지원하려면 해당 조합도 성공해야 합니다. 예를 들어 `theme`에 안전한 기본값을 넣고, 그 값이 유지되는지 검사할 수 있습니다.
+
+필드 추가와 이름 변경도 비교합니다. v2에서 `?rename_field=true`로 필드 이름을 바꾸면 기존 파서가 수신 거부 값 `false` 대신 기본값 `true`를 반환하고, 테스트는 이 차이를 검출합니다.
 
 ## GitHub Actions에서 실행
 
@@ -187,7 +200,7 @@ API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입을 제외하고 설치된 패키지의 선언 파일까지 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입을 제외하고 설치된 패키지의 선언 파일까지 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
 ## 브라우저 데모
 

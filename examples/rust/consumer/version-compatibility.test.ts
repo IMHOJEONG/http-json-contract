@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createJsonContractClient, JsonContractError } from "http-json-contract";
-import { parsePreferences } from "./preferences.ts";
+import { parsePreferences, parsePreferencesV2 } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
 const candidateUrl = process.env.CANDIDATE_API_BASE_URL;
@@ -10,6 +10,7 @@ assert.ok(candidateUrl, "CANDIDATE_API_BASE_URL is required");
 assert.notEqual(new URL(baseUrl).origin, new URL(candidateUrl).origin);
 const baselineApi = createJsonContractClient({ baseUrl });
 const candidateApi = createJsonContractClient({ baseUrl: candidateUrl });
+const expectedPreferences = { locale: "ko-KR", emailNotifications: false };
 
 async function expectCompatible(candidatePath: string) {
   const [baseline, updated] = await Promise.all([
@@ -24,7 +25,12 @@ async function expectCompatible(candidatePath: string) {
   );
 }
 
-test("a new theme field preserves what the existing consumer reads", async () => {
+test("Rust v1 with TypeScript v1 preserves the existing preferences", async () => {
+  const result = await baselineApi.get("/preferences", parsePreferences);
+  assert.deepEqual(result, expectedPreferences);
+});
+
+test("Rust v2 with TypeScript v1 accepts the added theme field", async () => {
   const [baseline, candidate] = await Promise.all([
     baselineApi.get("/preferences", JSON.parse),
     candidateApi.get("/preferences", JSON.parse),
@@ -32,6 +38,21 @@ test("a new theme field preserves what the existing consumer reads", async () =>
   assert.equal(Object.hasOwn(baseline, "theme"), false);
   assert.equal(candidate.theme, "system");
   await expectCompatible("/preferences");
+});
+
+test("Rust v1 with TypeScript v2 fails because theme is required", async () => {
+  await assert.rejects(baselineApi.get("/preferences", parsePreferencesV2), {
+    name: "JsonContractError",
+    code: "PARSER_ERROR",
+    origin: new URL(baseUrl).origin,
+    status: 200,
+    cause: new Error("Invalid preferences theme"),
+  });
+});
+
+test("Rust v2 with TypeScript v2 reads the required theme", async () => {
+  const result = await candidateApi.get("/preferences", parsePreferencesV2);
+  assert.deepEqual(result, { ...expectedPreferences, theme: "system" });
 });
 
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {

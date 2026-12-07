@@ -3,8 +3,7 @@ type Preferences = {
   emailNotifications: boolean;
 };
 
-export function parsePreferences(raw: string): Preferences {
-  const value: unknown = JSON.parse(raw);
+function readPreferences(value: unknown): Preferences {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -21,4 +20,22 @@ export function parsePreferences(raw: string): Preferences {
   }
 
   return { locale: value.locale, emailNotifications };
+}
+
+export function parsePreferences(raw: string): Preferences {
+  return readPreferences(JSON.parse(raw));
+}
+
+export function parsePreferencesV2(raw: string): Preferences & { theme: string } {
+  const value: unknown = JSON.parse(raw);
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("theme" in value) ||
+    typeof value.theme !== "string"
+  ) {
+    throw new Error("Invalid preferences theme");
+  }
+
+  return { ...readPreferences(value), theme: value.theme };
 }

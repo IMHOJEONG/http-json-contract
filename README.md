@@ -14,6 +14,21 @@ Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 �
 npm install -D http-json-contract
 ```
 
+### v0.1.2에서 v0.1.3으로 업그레이드
+
+오류 코드 전체를 `Record<JsonContractErrorCode, string>`으로 매핑하거나 완전성을 검사하는 `switch`에서 처리한다면, 새 코드 `RESPONSE_TOO_LARGE`를 추가합니다. 이 코드는 `maxResponseBytes`를 지정한 요청의 본문이 한도를 초과했을 때 발생합니다.
+
+```ts
+import type { JsonContractErrorCode } from "http-json-contract";
+
+const errorMessages = {
+  ...previousErrorMessages,
+  RESPONSE_TOO_LARGE: "응답 본문이 크기 제한을 초과했습니다.",
+} satisfies Record<JsonContractErrorCode, string>;
+```
+
+JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 오류 메시지에는 서버 `origin`이 포함됩니다. 서버 주소와 독립적으로 오류를 분류하려면 `code`를 사용합니다. [실패 원인 분류](#실패-원인-분류)
+
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
 ### 1. Rust 서버 실행

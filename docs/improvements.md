@@ -24,9 +24,19 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 | 엄격한 UTF-8 검증 | 잘못된 UTF-8 바이트를 소비자 파서 호출 전에 `RESPONSE_BODY_ERROR`로 보고합니다. 정상 한글, 이모지, 대체 문자 자체의 전달을 확인했습니다. [UTF-8 회귀 테스트](../examples/rust/consumer/request.test.ts) |
 | JSON 응답 크기 제한 | `maxResponseBytes`를 지정하면 실제로 읽은 본문 바이트를 셉니다. 경계값, 압축 해제한 응답, 길이 헤더가 없는 스트림의 조기 중단, 한도 도달 전 타임아웃을 검사합니다. [응답 크기 예제](../README.md#json-응답-크기-제한-v013) |
 
+## v0.1.3 게시 전 확인
+
+- [x] npm용과 GitHub Packages용 아카이브에서 README, MIT 라이선스, ESM 진입점, TypeScript 선언을 확인했습니다.
+- [x] 두 아카이브를 각각 빈 프로젝트에 `npm install`하고 Node 24.22.1에서 DOM 없는 타입 검사와 실제 Rust 계약 테스트 35개를 각각 통과했습니다. [라이브러리 검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
+- [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일되는 것을 확인했습니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드)
+- [ ] 중복 `Content-Type`을 거부하는 계약 검증과 회귀 테스트를 추가합니다.
+- [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
+
 ## 다음 작업
 
-`v0.1.3` 게시 후 npm과 GitHub Packages에서 설치하고 공개 API와 실제 Rust 계약 테스트를 다시 확인합니다.
+- **중복 `Content-Type` 검출.** 로컬 HTTP 서버에서 `application/json; charset=utf-8`과 `text/plain`을 함께 보내도 현재 검사에 통과했습니다. 완료 기준은 중복 값을 `UNEXPECTED_CONTENT_TYPE`으로 보고하고 `profile="a,b"`처럼 따옴표 안에 쉼표가 있는 헤더를 허용하는 것입니다. [RFC 9110 §8.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3)
+- **테스트 사례 이름을 CI 예제에 적용.** 같은 경로에서 쿼리만 다른 두 실패가 동일하게 표시되는 것을 확인했습니다. 각 테스트 이름으로 사례를 구분하고 오류 메시지에 쿼리 값이 나타나지 않는 것이 완료 기준입니다.
+- **게시 후 설치 검증.** `v0.1.3` 게시 후 npm과 GitHub Packages의 배포본을 각각 설치하고 공개 API와 실제 Rust 계약 테스트를 확인합니다.
 
 ## 갱신 방법
 

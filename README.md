@@ -100,7 +100,7 @@ const preferences = await api.request(
 assert.equal(preferences.emailNotifications, false);
 ```
 
-`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`의 응답은 지정한 상태 코드와 JSON 미디어 타입을 충족해야 하며, `application/problem+json`도 지원합니다. 타임아웃은 네트워크 요청과 응답 본문 읽기에 적용됩니다. [요청 테스트](examples/rust/consumer/request.test.ts)
+`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`는 `application/json`과 `application/problem+json` 같은 `application/*+json`을 지원합니다. v0.1.3부터 `application/vnd.acme!problem+json`처럼 미디어 하위 유형에 `!`, `#`, `$`, `&`, `^`가 포함된 경우에도 파서를 호출합니다. [요청 테스트](examples/rust/consumer/request.test.ts) · [RFC 6838의 미디어 타입 이름 규칙](https://www.rfc-editor.org/rfc/rfc6838.html#section-4.2)
 
 `createJsonContractClient()`는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
 
@@ -151,6 +151,8 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
 | `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
+
+`timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
 
 ### 별도 주소에서 실행 중인 Rust 버전 비교
 

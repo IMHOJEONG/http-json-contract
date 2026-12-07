@@ -236,9 +236,10 @@ export function createJsonContractClient({
     const { response, signal, responseDetails } = await send(options);
     const { contentType } = responseDetails;
     const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+    // RFC 6838 allows punctuation such as ! and ^ in media subtype names.
     if (
       mediaType !== "application/json" &&
-      !/^application\/[\w.+-]+\+json$/.test(mediaType ?? "")
+      !/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType ?? "")
     ) {
       await response.body?.cancel().catch(() => {});
       throw new JsonContractError(

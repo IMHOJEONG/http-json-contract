@@ -29,6 +29,11 @@ test("accepts an expected 422 with a problem+json body", async () => {
   assert.deepEqual(result, { code: "missing_client" });
 });
 
+test("accepts vendor +json media types with RFC subtype characters", async () => {
+  const result = await api.get("/vendor-json", JSON.parse);
+  assert.deepEqual(result, { code: "vendor_example" });
+});
+
 test("reports the expected and actual status without including the query", async () => {
   await assert.rejects(
     api.request(
@@ -92,6 +97,16 @@ test("reports a timeout when the server does not send a response", async () => {
     code: "TIMEOUT",
     method: "GET",
     path: "/slow",
+  });
+});
+
+test("reports a timeout after receiving the headers of a JSON response", async () => {
+  const impatient = createJsonContractClient({ baseUrl, timeoutMs: 1_000 });
+  await assert.rejects(impatient.get("/stalled-response", JSON.parse), {
+    code: "TIMEOUT",
+    path: "/stalled-response",
+    status: 200,
+    contentType: "application/json",
   });
 });
 

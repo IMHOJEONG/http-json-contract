@@ -1,11 +1,14 @@
 use axum::{
     Json, Router,
+    body::Body,
     extract::Query,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
+use futures_util::stream;
 use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
 
 #[cfg(feature = "browser-demo")]
 mod browser;
@@ -146,6 +149,20 @@ async fn main() -> std::io::Result<()> {
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
         .route(
+            "/vendor-json",
+            get(|| async {
+                (
+                    [(
+                        "content-type",
+                        "application/vnd.acme!#$&^problem+json; charset=utf-8",
+                    )],
+                    Json(PreferenceProblem {
+                        code: "vendor_example",
+                    }),
+                )
+            }),
+        )
+        .route(
             "/empty-response",
             get(|| async { (StatusCode::OK, [("content-length", "0")]) }),
         )
@@ -161,7 +178,16 @@ async fn main() -> std::io::Result<()> {
                 )
             }),
         )
-        .route("/slow", get(std::future::pending::<Json<Preferences>>));
+        .route("/slow", get(std::future::pending::<Json<Preferences>>))
+        .route(
+            "/stalled-response",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>()),
+                )
+            }),
+        );
     #[cfg(feature = "browser-demo")]
     let app = browser::serve(app);
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_owned());

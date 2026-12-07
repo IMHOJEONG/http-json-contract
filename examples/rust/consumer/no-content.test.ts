@@ -55,3 +55,11 @@ test("distinguishes a broken response stream from a nonempty body", async () => 
     status: 200,
   });
 });
+
+test("reports a timeout when the body stalls after the HTTP 200 headers", async () => {
+  const impatient = createJsonContractClient({ baseUrl, timeoutMs: 1_000 });
+  await assert.rejects(
+    impatient.requestWithoutBody({ path: "/stalled-response" }),
+    { code: "TIMEOUT", path: "/stalled-response", status: 200 },
+  );
+});

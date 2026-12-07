@@ -31,11 +31,14 @@ node "$package_dir/node_modules/typescript/bin/tsc" --ignoreConfig \
   --noEmit --strict --skipLibCheck false --allowImportingTsExtensions \
   --module NodeNext --target ES2022 --lib ES2022 \
   --typeRoots "$package_dir/node_modules/@types" --types node \
-  "$scratch/consumer/"*.test.ts
+  "$scratch/consumer/"*.ts
 
 cargo build --locked --manifest-path "$example_dir/Cargo.toml" --target-dir "$example_dir/target"
 
 server="$example_dir/target/debug/json-contract-example"
+if [[ "$OSTYPE" == msys* ]]; then
+  server+=".exe"
+fi
 BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v1 "$server" > "$scratch/baseline.url" 2> "$scratch/baseline.err" &
 baseline_pid=$!
 BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v2 "$server" > "$scratch/candidate.url" 2> "$scratch/candidate.err" &

@@ -123,7 +123,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 
 ### 실패 원인 분류
 
-`JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 에러에는 `method`, 쿼리를 제외한 `path`, `expectedStatus`가 들어갑니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 기존처럼 `TypeError` 또는 `RangeError`로 보고합니다.
+`JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 클라이언트가 만든 에러에는 `method`, 쿼리를 제외한 `path`, `origin`, `expectedStatus`가 들어갑니다. `origin`은 에러 메시지에도 표시되므로 두 서버의 같은 경로에서 실패해도 어느 서버에서 발생했는지 확인할 수 있습니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 `TypeError` 또는 `RangeError`로 보고합니다.
 
 | 코드 | 의미 |
 | --- | --- |
@@ -159,17 +159,17 @@ API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 
 
 ## GitHub Actions에서 실행
 
-[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. [`.node-version`](.node-version)의 Node.js와 Rust 1.96.0을 설치한 뒤, 아래 명령을 실행합니다.
+[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. Node.js 22.18.0과 [`.node-version`](.node-version)에 고정한 Node.js 버전에서 각각 Rust 1.96.0으로 아래 명령을 실행합니다.
 
 ```yaml
 - name: Install dependencies
   run: pnpm install --frozen-lockfile --ignore-scripts
 
-- name: Pack the npm package and test the real Rust server
+- name: Verify installed types and test the real Rust servers
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입을 제외하고 설치된 패키지의 선언 파일까지 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
 
 ## 브라우저 데모
 

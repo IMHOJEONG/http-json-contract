@@ -26,6 +26,13 @@ cp "$example_dir"/consumer/*.ts "$scratch/consumer/"
 pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
 pnpm --dir "$scratch/consumer" add --offline --ignore-scripts "$scratch/http-json-contract.tgz"
 
+printf 'Checking the installed declarations without DOM types on %s\n' "$(node --version)"
+node "$package_dir/node_modules/typescript/bin/tsc" --ignoreConfig \
+  --noEmit --strict --skipLibCheck false --allowImportingTsExtensions \
+  --module NodeNext --target ES2022 --lib ES2022 \
+  --typeRoots "$package_dir/node_modules/@types" --types node \
+  "$scratch/consumer/"*.test.ts
+
 cargo build --locked --manifest-path "$example_dir/Cargo.toml" --target-dir "$example_dir/target"
 
 server="$example_dir/target/debug/json-contract-example"

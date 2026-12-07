@@ -6,7 +6,7 @@ export interface JsonContractOptions {
 export interface JsonContractRequest {
   path: string;
   method?: string;
-  headers?: HeadersInit;
+  headers?: RequestInit["headers"];
   json?: unknown;
   expectedStatus?: number;
 }
@@ -43,6 +43,7 @@ export type JsonContractErrorCode =
 interface FailureDetails {
   method: string;
   path: string;
+  origin?: string;
   expectedStatus: number;
   status?: number;
   contentType?: string | null;
@@ -53,6 +54,7 @@ export class JsonContractError extends Error {
   readonly code: JsonContractErrorCode;
   readonly method: string;
   readonly path: string;
+  readonly origin?: string;
   readonly expectedStatus: number;
   readonly status: number | undefined;
   readonly contentType: string | null | undefined;
@@ -62,13 +64,15 @@ export class JsonContractError extends Error {
     message: string,
     details: FailureDetails,
   ) {
-    super(`${details.method} ${details.path}: ${message}`, {
+    const origin = details.origin ? ` (origin: ${details.origin})` : "";
+    super(`${details.method} ${details.path}: ${message}${origin}`, {
       cause: details.cause,
     });
     this.name = "JsonContractError";
     this.code = code;
     this.method = details.method;
     this.path = details.path;
+    this.origin = details.origin;
     this.expectedStatus = details.expectedStatus;
     this.status = details.status;
     this.contentType = details.contentType;
@@ -116,7 +120,12 @@ export function createJsonContractClient({
       );
     }
 
-    const requestDetails = { method, path: url.pathname, expectedStatus };
+    const requestDetails = {
+      method,
+      path: url.pathname,
+      origin: url.origin,
+      expectedStatus,
+    };
     if (
       !Number.isInteger(expectedStatus) ||
       expectedStatus < 200 ||

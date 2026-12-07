@@ -279,7 +279,6 @@ export function createJsonContractClient({
         headers,
         body,
         redirect: "manual",
-        signal,
       });
     } catch (cause) {
       throw new JsonContractError(
@@ -292,7 +291,8 @@ export function createJsonContractClient({
     requestDetails.method = httpRequest.method;
     let response: Response;
     try {
-      response = await fetch(httpRequest);
+      // Passing the original signal preserves abort propagation when Fetch copies the request.
+      response = await fetch(httpRequest, { signal });
     } catch (cause) {
       throw new JsonContractError(
         signal.aborted ? "TIMEOUT" : "REQUEST_FAILED",

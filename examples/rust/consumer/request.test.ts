@@ -286,18 +286,45 @@ test("applies the byte limit to the decompressed gzip response", async () => {
   });
 });
 
-test("reports a timeout when a limited response stalls before the byte limit", async () => {
-  const limited = createJsonContractClient({
-    baseUrl,
-    maxResponseBytes: 64,
-    timeoutMs: 1_000,
-  });
-  await assert.rejects(limited.get("/stalled-response", JSON.parse), {
-    code: "TIMEOUT",
-    status: 200,
-    path: "/stalled-response",
-  });
-});
+test(
+  "honors the one-second limited body timeout during garbage collection",
+  { timeout: 7_000 },
+  async (context) => {
+    const collectGarbage = globalThis.gc;
+    assert.ok(collectGarbage, "Run the tests with node --expose-gc");
+    const limited = createJsonContractClient({
+      baseUrl,
+      maxResponseBytes: 64,
+      timeoutMs: 1_000,
+    });
+    const startedAt = performance.now();
+    let collections = 0;
+    const gcTimer = setInterval(() => {
+      collectGarbage();
+      collections++;
+    }, 40);
+
+    try {
+      await assert.rejects(limited.get("/delayed-response", JSON.parse), {
+        code: "TIMEOUT",
+        status: 200,
+        path: "/delayed-response",
+      });
+    } finally {
+      clearInterval(gcTimer);
+    }
+
+    const elapsedMs = Math.round(performance.now() - startedAt);
+    context.diagnostic(
+      `Body timeout returned in ${elapsedMs} ms after ${collections} forced collections`,
+    );
+    assert.ok(collections > 0, "Expected GC while reading the response body");
+    assert.ok(
+      elapsedMs >= 900 && elapsedMs < 3_000,
+      `Expected a one-second body timeout, got ${elapsedMs} ms`,
+    );
+  },
+);
 
 test("rejects invalid maxResponseBytes values at client creation", () => {
   for (const maxResponseBytes of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {

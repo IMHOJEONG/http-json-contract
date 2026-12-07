@@ -66,7 +66,7 @@ wait_for_server candidate "$candidate_pid"
 export API_BASE_URL="$(< "$scratch/baseline.url")"
 export CANDIDATE_API_BASE_URL="$(< "$scratch/candidate.url")"
 printf 'Rust v1: %s\nRust v2: %s\n' "$API_BASE_URL" "$CANDIDATE_API_BASE_URL"
-if ! node --test "$scratch/consumer/"*.test.ts; then
+if ! node --expose-gc --test "$scratch/consumer/"*.test.ts; then
   cat "$scratch/baseline.err" "$scratch/candidate.err" >&2
   exit 1
 fi

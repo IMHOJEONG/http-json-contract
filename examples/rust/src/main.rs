@@ -8,7 +8,7 @@ use axum::{
 };
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
-use std::convert::Infallible;
+use std::{convert::Infallible, time::Duration};
 
 #[cfg(feature = "browser-demo")]
 mod browser;
@@ -263,6 +263,19 @@ async fn main() -> std::io::Result<()> {
                 (
                     [("content-type", "application/json")],
                     Body::from_stream(stream::pending::<Result<&'static str, Infallible>>()),
+                )
+            }),
+        )
+        .route(
+            "/delayed-response",
+            get(|| async {
+                let body = stream::once(async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    Ok::<_, Infallible>("null")
+                });
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(body),
                 )
             }),
         );

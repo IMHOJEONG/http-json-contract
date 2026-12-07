@@ -34,18 +34,38 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 
 ### 중복 Content-Type 교차 플랫폼 결과
 
-`70dd466`의 GitHub Actions와 macOS Apple Silicon 로컬 검증을 기록했습니다. 완료한 CI 조합에서 설치본 타입 검사와 실제 Rust 계약 테스트 40개가 각각 통과했습니다. macOS의 남은 CI 조합은 같은 Node 버전에서 로컬 검증을 마쳤습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/70dd4661db9a514601872469373d0526563e8195) · [CI 실행 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146)
+`70dd466`의 아홉 조합이 설치본 타입 검사와 실제 Rust 계약 테스트 40개를 각각 통과했습니다. macOS Node 22.18.0은 첫 실행에서 통과했습니다. macOS Node 26.8.1은 러너 배정 전에 취소된 첫 잡을 개별 재실행해 통과했습니다. 같은 라이브러리 코드의 문서 커밋에서도 Node 26.8.1이 통과했습니다. [최종 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146) · [macOS Node 22 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109610) · [macOS Node 26 재실행 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146745263416)
 
 | 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
 | --- | --- | --- | --- |
 | Windows | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
-| macOS | 로컬 40개 통과 · CI 대기 | CI 40개 통과 | 로컬 40개 통과 · CI 대기 |
+| macOS | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
 | Linux | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
 
-npm용과 GitHub Packages용 후보 tarball을 각각 설치한 로컬 검증도 40개씩 통과했습니다. Windows Node 22.18.0의 한 실행에서는 기존 응답 본문 타임아웃 테스트가 약 303초 걸린 뒤 통과했습니다. [Windows Node 22.18.0 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109695)
+npm용과 GitHub Packages용 후보 tarball을 각각 설치한 로컬 검증도 40개씩 통과했습니다.
+
+### Windows Node 22의 응답 본문 타임아웃 지연
+
+Windows Node 22.18.0의 원래 실행에서 한도가 설정된 JSON 응답의 타임아웃 테스트가 303.226초 뒤 통과했습니다. 같은 라이브러리의 별도 실행에서는 1.003초에 통과했습니다. 원본 테스트는 오류 코드와 상태를 단언하며, 경과 시간과 내부 `cause`는 단언하지 않습니다. [원래 Windows 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109695) · [동일 코드 Windows 재검증](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47850899369/job/146738988738)
+
+Node 22.18.0의 내장 Undici 6.21.2에서는 가비지 컬렉션 뒤 복사된 요청으로 취소 신호가 전달되지 않을 수 있습니다. 이때 원래 신호는 만료되지만 본문 읽기가 계속되고, Undici의 기본 본문 타임아웃 300초가 뒤늦게 종료할 수 있습니다. 라이브러리는 이 시점에 이미 만료된 원래 신호를 보고 `TIMEOUT`으로 분류합니다. [Undici 이슈 #4068](https://github.com/nodejs/undici/issues/4068) · [상위 수정 #6070](https://github.com/nodejs/undici/pull/6070) · [Node 22.18.0의 본문 타임아웃 기본값](https://github.com/nodejs/node/blob/v22.18.0/deps/undici/undici.js#L7722-L7723)
+
+macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습니다. 진단에서 Undici의 본문 한도를 1.75초로 줄였습니다. 원래 신호는 1.002초에 만료됐지만, 가비지 컬렉션을 강제로 실행하자 본문 읽기는 2.003초에 `UND_ERR_BODY_TIMEOUT`으로 종료됐습니다. 원래 신호를 `fetch()`에 직접 전달한 대조 실험은 1.002초에 종료됐습니다.
+
+별도 Windows CI에서도 Node 22.18.0과 Undici 6.21.2의 기본 300초 본문 타임아웃으로 같은 현상을 재현했습니다. [Windows 진단 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47852441255/job/146744400475) · [진단 코드](https://github.com/IMHOJEONG/http-json-contract/blob/codex/windows-node22-timeout-probe/examples/rust/timeout-probe.mjs)
+
+| Windows 진단 조건 | 원래 신호 만료 | 본문 읽기 종료 | 내부 오류 |
+| --- | --- | --- | --- |
+| 대조 실행 | 1.005초 | 1.008초 | `TimeoutError` |
+| 가비지 컬렉션 유도 | 1.008초 | 303.084초 | `UND_ERR_BODY_TIMEOUT` |
+| 가비지 컬렉션 유도 및 원래 신호를 `fetch()`에 직접 전달 | 1.001초 | 1.002초 | `TimeoutError` |
+
+원래 303.226초 실행의 로그에는 내부 오류와 가비지 컬렉션 기록이 없습니다. 위 Windows 재현은 같은 지연을 일으키는 취소 전달 문제와 300초 본문 타임아웃 경로를 확인한 결과입니다.
+
 
 ## 다음 작업
 
+- **Node 22에서 타임아웃 전달 보강.** 원래 신호를 Fetch 요청에 전달하고, 가비지 컬렉션을 유도한 환경에서 본문 읽기가 설정된 시간 안에 종료되는지 회귀 검사합니다.
 - **테스트 사례 이름을 CI 예제에 적용.** 같은 경로에서 쿼리만 다른 두 실패가 동일하게 표시되는 것을 확인했습니다. 각 테스트 이름으로 사례를 구분하고 오류 메시지에 쿼리 값이 나타나지 않는 것이 완료 기준입니다.
 - **게시 후 설치 검증.** `v0.1.3` 게시 후 npm과 GitHub Packages의 배포본을 각각 설치하고 공개 API와 실제 Rust 계약 테스트를 확인합니다.
 

@@ -73,6 +73,37 @@ test("accepts vendor +json media types with RFC subtype characters", async () =>
   assert.deepEqual(result, { code: "vendor_example" });
 });
 
+const duplicateContentTypes = {
+  mixed: "application/json; charset=utf-8, text/plain",
+  identical: "application/json; charset=utf-8, application/json; charset=utf-8",
+  "after-quoted": 'application/json; profile="a,b", text/plain',
+};
+
+for (const [scenario, contentType] of Object.entries(duplicateContentTypes)) {
+  test("rejects duplicate Content-Type values: " + scenario, async () => {
+    const path = "/content-type/" + scenario;
+    let parsed = false;
+    await assert.rejects(
+      api.get(path, (body) => {
+        parsed = true;
+        return JSON.parse(body);
+      }),
+      { code: "UNEXPECTED_CONTENT_TYPE", path, status: 200, contentType },
+    );
+    assert.equal(parsed, false);
+  });
+}
+
+test("accepts a comma inside a quoted Content-Type parameter", async () => {
+  const result = await api.get("/content-type/quoted", JSON.parse);
+  assert.deepEqual(result, { code: "content_type_example" });
+});
+
+test("accepts an escaped quote before a comma in a Content-Type parameter", async () => {
+  const result = await api.get("/content-type/escaped", JSON.parse);
+  assert.deepEqual(result, { code: "content_type_example" });
+});
+
 test("reports the expected and actual status without including the query", async () => {
   await assert.rejects(
     api.request(

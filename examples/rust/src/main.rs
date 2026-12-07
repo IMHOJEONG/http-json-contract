@@ -1,8 +1,8 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::Query,
-    http::{HeaderMap, HeaderValue, StatusCode},
+    extract::{Path, Query},
+    http::{HeaderMap, HeaderValue, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
@@ -114,6 +114,31 @@ struct PreferenceProblem {
     code: &'static str,
 }
 
+async fn content_type_response(Path(example): Path<String>) -> Response {
+    let values: &[&str] = match example.as_str() {
+        "mixed" => &["application/json; charset=utf-8", "text/plain"],
+        "identical" => &[
+            "application/json; charset=utf-8",
+            "application/json; charset=utf-8",
+        ],
+        "after-quoted" => &[r#"application/json; profile="a,b""#, "text/plain"],
+        "quoted" => &[r#"application/json; profile="a,b""#],
+        "escaped" => &[r#"application/json; profile="a\",b""#],
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let mut response = Json(PreferenceProblem {
+        code: "content_type_example",
+    })
+    .into_response();
+    let headers = response.headers_mut();
+    headers.remove(CONTENT_TYPE);
+    for value in values {
+        headers.append(CONTENT_TYPE, HeaderValue::from_static(value));
+    }
+    response
+}
+
 #[derive(Deserialize)]
 struct CreatePreferencesQuery {
     omit_location: Option<bool>,
@@ -167,6 +192,7 @@ async fn main() -> std::io::Result<()> {
         .route("/v1/preferences", get(preferences))
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
+        .route("/content-type/{example}", get(content_type_response))
         .route(
             "/vendor-json",
             get(|| async {

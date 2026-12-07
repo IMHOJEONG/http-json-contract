@@ -33,7 +33,7 @@ const errorMessages = {
 } satisfies Record<JsonContractErrorCode, string>;
 ```
 
-JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 오류 메시지에는 서버 `origin`이 포함됩니다. 서버 주소와 독립적으로 오류를 분류하려면 `code`를 사용합니다. [실패 원인 분류](#실패-원인-분류)
+JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 서버나 프록시가 `Content-Type`을 여러 번 보내면 `UNEXPECTED_CONTENT_TYPE`이 발생하므로 응답에 단일 값만 보내도록 수정합니다. 오류 메시지에는 서버 `origin`이 포함됩니다. 서버 주소와 독립적으로 오류를 분류하려면 `code`를 사용합니다. [실패 원인 분류](#실패-원인-분류)
 
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
@@ -125,6 +125,20 @@ assert.equal(preferences.emailNotifications, false);
 
 `createJsonContractClient()`는 v0.1.3부터 `JsonContractMetadataClient`를 반환합니다. 직접 만든 테스트 더블에는 필요한 메서드에 따라 `JsonContractClient` 또는 `JsonContractRequestClient` 타입을 사용할 수 있습니다.
 
+### JSON 응답의 Content-Type 검증 (v0.1.3)
+
+`get()`, `request()`, `requestWithMetadata()`는 JSON 응답에 단일 `Content-Type` 값을 요구합니다. Fetch가 여러 헤더를 하나로 합치는 경우, 따옴표 밖 쉼표에서 중복을 검출합니다. `UNEXPECTED_CONTENT_TYPE`은 파서를 호출하기 전에 발생하며, 오류의 `contentType`에는 Fetch가 받은 값이 남습니다.
+
+| 응답 헤더 사례 | 결과 |
+| --- | --- |
+| `application/json; charset=utf-8`과 `text/plain`이 함께 있음 | `UNEXPECTED_CONTENT_TYPE` |
+| 같은 `application/json; charset=utf-8` 헤더가 반복됨 | `UNEXPECTED_CONTENT_TYPE` |
+| `application/json; profile="a,b"` | 통과 |
+| `application/json; profile="a\",b"` | 통과. 이스케이프된 따옴표 뒤의 쉼표도 매개변수 값에 포함 |
+| `application/json; profile="a,b"` 뒤에 두 번째 헤더가 있음 | `UNEXPECTED_CONTENT_TYPE` |
+
+[실제 Rust 서버 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 9110 Content-Type 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3)
+
 ### JSON 본문과 응답 헤더 계약 (v0.1.3)
 
 `client.requestWithMetadata(options, parse)`는 파싱한 `data`와 HTTP `status`, Fetch `headers`를 함께 반환합니다. 상태 코드와 JSON 미디어 타입, 본문 파싱은 `request()`와 같은 기준으로 확인합니다. 앱이 의존하는 헤더 값은 테스트에서 단언합니다.
@@ -204,7 +218,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `REQUEST_FAILED` | 네트워크나 전송 실패 |
 | `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
-| `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
+| `UNEXPECTED_CONTENT_TYPE` | 단일 JSON 미디어 타입을 확인할 수 없음. 중복 헤더 포함 |
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
 | `RESPONSE_TOO_LARGE` | JSON 응답 본문이 설정한 바이트 한도를 초과함 |
 | `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 또는 JSON 본문의 잘못된 UTF-8 |

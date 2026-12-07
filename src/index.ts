@@ -92,6 +92,33 @@ export class JsonContractError extends Error {
   }
 }
 
+function isJsonContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+
+  const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase();
+  // RFC 6838 allows punctuation such as ! and ^ in media subtype names.
+  if (
+    mediaType !== "application/json" &&
+    !/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType ?? "")
+  ) {
+    return false;
+  }
+
+  // Fetch combines repeated header fields into one comma-separated value.
+  let quoted = false;
+  for (let index = 0; index < contentType.length; index++) {
+    const character = contentType[index];
+    if (character === '"') {
+      quoted = !quoted;
+    } else if (quoted && character === "\\") {
+      index++;
+    } else if (!quoted && character === ",") {
+      return false;
+    }
+  }
+  return !quoted;
+}
+
 async function readResponseBody<T>(
   read: () => Promise<T>,
   signal: AbortSignal,
@@ -295,12 +322,7 @@ export function createJsonContractClient({
   ) => {
     const { response, signal, responseDetails } = await send(options);
     const { contentType } = responseDetails;
-    const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
-    // RFC 6838 allows punctuation such as ! and ^ in media subtype names.
-    if (
-      mediaType !== "application/json" &&
-      !/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType ?? "")
-    ) {
+    if (!isJsonContentType(contentType)) {
       await response.body?.cancel().catch(() => {});
       throw new JsonContractError(
         "UNEXPECTED_CONTENT_TYPE",

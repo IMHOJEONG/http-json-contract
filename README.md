@@ -171,10 +171,12 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
-| `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
+| `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 또는 JSON 본문의 잘못된 UTF-8 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 
 `timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
+
+v0.1.3부터 JSON 본문에 잘못된 UTF-8 바이트가 들어 있으면 소비자 파서를 호출하기 전에 `RESPONSE_BODY_ERROR`를 보고합니다. 오류 메시지의 `invalid UTF-8`로 인코딩 문제를 확인할 수 있습니다. 정상 한글, 이모지, 본문에 실제로 포함된 `�` 문자는 그대로 전달합니다. [UTF-8 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
 
 ### 별도 주소에서 실행 중인 Rust 버전 비교
 

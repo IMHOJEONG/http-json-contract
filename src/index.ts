@@ -260,11 +260,22 @@ export function createJsonContractClient({
       );
     }
 
-    const raw = await readResponseBody(
-      () => response.text(),
+    const bytes = await readResponseBody(
+      () => response.arrayBuffer(),
       signal,
       responseDetails,
     );
+
+    let raw: string;
+    try {
+      raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (cause) {
+      throw new JsonContractError(
+        "RESPONSE_BODY_ERROR",
+        "invalid UTF-8 in the JSON response body",
+        { ...responseDetails, cause },
+      );
+    }
 
     try {
       const data = await parse(raw);

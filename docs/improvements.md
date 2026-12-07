@@ -21,13 +21,13 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 | 빈 응답과 스트림 오류 | 빈 `200 OK`를 허용합니다. 본문 데이터가 있으면 `UNEXPECTED_RESPONSE_BODY`, 스트림을 읽지 못하면 `RESPONSE_BODY_ERROR`, 헤더를 받은 뒤 본문이 멈추면 `TIMEOUT`을 보고합니다. [빈 응답 테스트](../examples/rust/consumer/no-content.test.ts) |
 | JSON 미디어 타입 | RFC 6838이 허용하는 문자가 들어간 `application/*+json`도 소비자 파서에 전달합니다. [미디어 타입 테스트](../examples/rust/consumer/request.test.ts) |
 | JSON 응답 헤더 | `requestWithMetadata()`에서 `data`, `status`, `headers`를 함께 확인합니다. 같은 `201`과 JSON에서 `Location`만 빠진 경우도 검출합니다. [헤더 예제](../README.md#json-본문과-응답-헤더-계약-v013) |
+| 엄격한 UTF-8 검증 | 잘못된 UTF-8 바이트를 소비자 파서 호출 전에 `RESPONSE_BODY_ERROR`로 보고합니다. 정상 한글, 이모지, 대체 문자 자체의 전달을 확인했습니다. [UTF-8 회귀 테스트](../examples/rust/consumer/request.test.ts) |
 
 ## 다음 작업
 
 | 우선순위 | 개선 | 완료 기준 |
 | --- | --- | --- |
-| 1 | 잘못된 UTF-8 검출 | 잘못된 바이트가 대체 문자로 바뀌기 전에 오류를 보고하고 소비자 파서를 호출하지 않습니다. 실제 Rust 응답에서 잘못된 바이트와 정상 한글·이모지의 동작을 각각 확인합니다. [RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1) |
-| 2 | 응답 크기 제한 옵션 검토 | 큰 JSON을 한꺼번에 읽어 CI 메모리를 소진하는 상황을 줄입니다. 제한을 설정한 경우 실제로 읽은 바이트 수를 기준으로 중단하고, 제한 이하 응답은 파서에 전달되는지 검증합니다. |
+| 1 | 응답 크기 제한 옵션 검토 | 큰 JSON을 한꺼번에 읽어 CI 메모리를 소진하는 상황을 줄입니다. 제한을 설정한 경우 실제로 읽은 바이트 수를 기준으로 중단하고, 제한 이하 응답은 파서에 전달되는지 검증합니다. |
 
 ## 갱신 방법
 

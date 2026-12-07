@@ -190,6 +190,16 @@ async fn main() -> std::io::Result<()> {
                 )
             }),
         )
+        .route("/unicode-response", get(|| async { Json("한글 😀 �") }))
+        .route(
+            "/invalid-utf8",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    b"\"bad \xc3(\"".as_slice(),
+                )
+            }),
+        )
         .route("/slow", get(std::future::pending::<Json<Preferences>>))
         .route(
             "/stalled-response",

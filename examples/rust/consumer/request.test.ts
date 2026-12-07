@@ -166,3 +166,27 @@ test("reports a response body error before calling the consumer parser", async (
   );
   assert.equal(parsed, false);
 });
+
+test("preserves Korean, emoji, and a literal replacement character in UTF-8 JSON", async () => {
+  assert.equal(await api.get("/unicode-response", JSON.parse), "한글 😀 �");
+});
+
+test("rejects malformed UTF-8 before calling the JSON parser", async () => {
+  let parsed = false;
+  await assert.rejects(
+    api.get("/invalid-utf8", (body) => {
+      parsed = true;
+      return JSON.parse(body);
+    }),
+    (error) => {
+      assert.ok(error instanceof JsonContractError);
+      assert.equal(error.code, "RESPONSE_BODY_ERROR");
+      assert.equal(error.status, 200);
+      assert.equal(error.contentType, "application/json");
+      assert.match(error.message, /invalid UTF-8/);
+      assert.ok(error.cause instanceof TypeError);
+      return true;
+    },
+  );
+  assert.equal(parsed, false);
+});

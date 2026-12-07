@@ -8,11 +8,17 @@ Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱�
 
 ## npm으로 설치
 
-Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
+Node.js 22.18.0 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
 
 ```bash
 npm install -D http-json-contract
 ```
+
+### 운영체제와 Node.js 지원 범위
+
+GitHub Actions에서 Linux, macOS, Windows에 대해 Node.js `22.18.0`, [`.node-version`](.node-version)에 고정한 `24.22.1`, `26.8.1`로 패키지 설치본과 실제 Rust 서버 계약을 검사합니다. Node.js 22.18.0은 프로젝트가 선언한 최소 버전입니다. [CI 매트릭스](.github/workflows/rust-http-json-contract.yml) · [Node.js 22.18.0 릴리스 노트](https://nodejs.org/en/blog/release/v22.18.0)
+
+이미 실행 중인 HTTP 서버를 검사하려면 Node.js, npm 및 서버 주소가 필요합니다. 저장소의 Rust 예제까지 로컬에서 실행하려면 Rust와 Cargo를 설치합니다. 전체 예제 명령인 `pnpm test:example`은 Bash를 사용하므로 Windows에서는 Git Bash에서 실행합니다. Windows에서 Rust의 기본 MSVC 대상용으로 서버를 빌드하려면 Visual Studio의 C++ 빌드 도구가 필요합니다. [Rust의 Windows 설치 안내](https://rust-lang.github.io/rustup/installation/windows.html)
 
 ### v0.1.2에서 v0.1.3으로 업그레이드
 
@@ -244,17 +250,18 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 
 ## GitHub Actions에서 실행
 
-[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. Node.js 22.18.0과 [`.node-version`](.node-version)에 고정한 Node.js 버전에서 각각 Rust 1.96.0으로 아래 명령을 실행합니다.
+[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. 운영체제와 Node.js의 각 조합에서 Rust 1.96.0으로 아래 명령을 실행합니다.
 
 ```yaml
 - name: Install dependencies
   run: pnpm install --frozen-lockfile --ignore-scripts
 
 - name: Verify installed types and test the real Rust servers
+  shell: bash
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입을 제외하고 설치된 패키지의 선언 파일까지 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입 없이 패키지 선언과 v0.1.3 업그레이드 예제를 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
 ## 브라우저 데모
 

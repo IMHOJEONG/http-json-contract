@@ -16,7 +16,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 
 | 개선 | 확인할 수 있는 동작 |
 | --- | --- |
-| TypeScript 타입과 MIT 라이선스 | DOM 타입 없이 설치본을 타입 검사합니다. Node.js 22.18.0과 프로젝트가 고정한 버전에서 실행하며, 두 레지스트리용 아카이브에 MIT 라이선스를 포함합니다. [검증 워크플로](../.github/workflows/rust-http-json-contract.yml) · [라이선스](../LICENSE) |
+| TypeScript 타입과 MIT 라이선스 | DOM 타입 없이 설치본을 타입 검사합니다. Linux, macOS, Windows에서 Node.js 22.18.0, 24.22.1, 26.8.1을 검사하는 CI를 구성했으며, 두 레지스트리용 아카이브에 MIT 라이선스를 포함합니다. [운영체제와 Node.js 지원 범위](../README.md#운영체제와-nodejs-지원-범위) · [라이선스](../LICENSE) |
 | 서버 구분과 배포 조합 | 오류의 `origin`으로 실패한 서버를 식별합니다. Rust와 TypeScript의 구·신 조합 네 가지를 실행해 앱 선배포나 서버 롤백 시 필수 `theme`이 빠지는 경우를 검출합니다. [배포 조합 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
 | 빈 응답과 스트림 오류 | 빈 `200 OK`를 허용합니다. 본문 데이터가 있으면 `UNEXPECTED_RESPONSE_BODY`, 스트림을 읽지 못하면 `RESPONSE_BODY_ERROR`, 헤더를 받은 뒤 본문이 멈추면 `TIMEOUT`을 보고합니다. [빈 응답 테스트](../examples/rust/consumer/no-content.test.ts) |
 | JSON 미디어 타입 | RFC 6838이 허용하는 문자가 들어간 `application/*+json`도 소비자 파서에 전달합니다. [미디어 타입 테스트](../examples/rust/consumer/request.test.ts) |
@@ -28,7 +28,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 
 - [x] npm용과 GitHub Packages용 아카이브에서 README, MIT 라이선스, ESM 진입점, TypeScript 선언을 확인했습니다.
 - [x] 두 아카이브를 각각 빈 프로젝트에 `npm install`하고 Node 24.22.1에서 DOM 없는 타입 검사와 실제 Rust 계약 테스트 35개를 각각 통과했습니다. [라이브러리 검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
-- [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일되는 것을 확인했습니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드)
+- [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일됩니다. CI에서도 설치한 후보에 대해 두 매핑을 검사합니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드) · [업그레이드 타입 검사](../examples/rust/consumer/upgrade-types.ts)
 - [ ] 중복 `Content-Type`을 거부하는 계약 검증과 회귀 테스트를 추가합니다.
 - [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
 

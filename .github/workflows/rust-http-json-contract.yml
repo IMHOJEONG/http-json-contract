@@ -40,6 +40,7 @@ jobs:
           cache: "pnpm"
 
       - name: Install Rust
+        shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
       - name: Install dependencies

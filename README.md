@@ -277,6 +277,15 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 
 [`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. DOM 타입 없이 패키지 선언과 v0.1.3 업그레이드 예제를 타입 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
+### 같은 경로의 실패를 테스트 이름으로 구분
+
+Rust 예제의 `GET /todos`는 `compact`와 `full` 요청 모두에 HTTP 503을 반환합니다. CI는 별도 Node 테스트 프로세스에서 두 실패를 재현하고, 각 실패 이름과 `UNEXPECTED_STATUS` 오류에 경로·상태가 들어 있는지 확인합니다. 리포트에서 쿼리 문자열이 발견되면 검증이 실패합니다. [실패 예제](examples/rust/consumer/todos-failure-example.ts) · [로그 검증 테스트](examples/rust/consumer/todos-diagnostics.test.ts)
+
+```text
+GET /todos (compact) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
+GET /todos (full) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
+```
+
 ## 브라우저 데모
 
 의존성을 설치한 뒤 `pnpm demo`를 실행하고 터미널에 출력된 주소를 엽니다. 정상 응답과 필드 이름 변경의 결과를 화면에서 비교할 수 있습니다.

@@ -114,6 +114,18 @@ struct PreferenceProblem {
     code: &'static str,
 }
 
+#[derive(Deserialize)]
+struct TodosQuery {
+    view: String,
+}
+
+async fn unavailable_todos(Query(query): Query<TodosQuery>) -> StatusCode {
+    match query.view.as_str() {
+        "compact" | "full" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_REQUEST,
+    }
+}
+
 async fn content_type_response(Path(example): Path<String>) -> Response {
     let values: &[&str] = match example.as_str() {
         "mixed" => &["application/json; charset=utf-8", "text/plain"],
@@ -192,6 +204,7 @@ async fn main() -> std::io::Result<()> {
         .route("/v1/preferences", get(preferences))
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
+        .route("/todos", get(unavailable_todos))
         .route("/content-type/{example}", get(content_type_response))
         .route(
             "/vendor-json",

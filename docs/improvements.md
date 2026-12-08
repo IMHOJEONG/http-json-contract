@@ -67,6 +67,14 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 
 `fetch(request, { signal })`에 타임아웃용 원래 신호를 전달합니다. 회귀 테스트의 Rust 서버는 `200 OK` 헤더를 먼저 보내고 5초 뒤 JSON 본문을 보냅니다. 테스트는 본문을 기다리는 동안 GC를 강제하고, `timeoutMs: 1_000`에서 오류 코드가 `TIMEOUT`인지와 실제 경과 시간을 확인합니다. macOS Node 22.18.0에서 수정 전에는 약 5초 뒤 정상 응답이 도착해 테스트가 실패했습니다. 수정 후에는 GC 19회가 실행됐고 1.014초에 `TIMEOUT`을 반환했습니다. [GC 회귀 테스트](../examples/rust/consumer/request.test.ts)
 
+수정 커밋의 9개 CI 조합에서 설치본 타입 검사와 실제 Rust 계약 테스트 40개가 각각 통과했습니다. 아래는 강제 GC 회귀 테스트의 실측값입니다. Windows Node 22.18.0에서는 GC 22회 후 1.004초에 `TIMEOUT`을 반환했습니다. macOS Node 22와 26은 첫 잡이 러너 배정 전에 취소돼 같은 커밋에서 재실행했습니다. [수정 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/fe4b451f6b0d9ca906e0c46af48ba1e4b2fa3d15) · [최종 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47858400630) · [Windows Node 22 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47858400630/job/147176391018)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 1.004초 · GC 22회 | 1.007초 · GC 22회 | 1.002초 · GC 22회 |
+| macOS | 1.003초 · GC 24회 | 1.011초 · GC 24회 | 1.001초 · GC 24회 |
+| Linux | 1.002초 · GC 24회 | 1.001초 · GC 24회 | 1.000초 · GC 24회 |
+
 ## 다음 작업
 
 - **테스트 사례 이름을 CI 예제에 적용.** 같은 경로에서 쿼리만 다른 두 실패가 동일하게 표시되는 것을 확인했습니다. 각 테스트 이름으로 사례를 구분하고 오류 메시지에 쿼리 값이 나타나지 않는 것이 완료 기준입니다.

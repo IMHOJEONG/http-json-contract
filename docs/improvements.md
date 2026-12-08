@@ -29,7 +29,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 ## v0.1.3 게시 전 확인
 
 - [x] npm용과 GitHub Packages용 아카이브에서 README, MIT 라이선스, ESM 진입점, TypeScript 선언을 확인했습니다.
-- [x] 두 아카이브를 각각 빈 프로젝트에 `npm install`하고 Node 24.22.1에서 DOM 없는 타입 검사와 실제 Rust 계약 테스트 35개를 각각 통과했습니다. [라이브러리 검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
+- [x] 최신 후보의 npm용·GitHub Packages용 tarball을 별도 빈 프로젝트에 `npm install`했습니다. 두 설치본 모두 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 41개를 통과했습니다. [게시 전 설치본 재검증](#npm과-github-packages-게시-전-설치본-재검증)
 - [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일됩니다. CI에서도 설치한 후보에 대해 두 매핑을 검사합니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드) · [업그레이드 타입 검사](../examples/rust/consumer/upgrade-types.ts)
 - [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
 - [x] `inside-next`의 기존 `GET /todos` 소비자에 v0.1.3 후보를 설치해 필드 추가·이름 변경과 TypeScript 타입을 확인했습니다. [소비자 검증 결과](#inside-next-get-todos-소비자-검증)
@@ -99,6 +99,17 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 | Windows | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909239) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909190) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909063) |
 | macOS | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186908711) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909061) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909111) |
 | Linux | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909035) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909211) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909185) |
+
+### npm과 GitHub Packages 게시 전 설치본 재검증
+
+2026-12-08에 후보 커밋 `3158d53`으로 두 tarball을 다시 만들었습니다. npm용은 `npm pack`을 사용했고, GitHub Packages용은 게시 워크플로의 스코프 패키지 준비 스크립트를 실행한 뒤 `npm pack`으로 묶었습니다. 각 tarball을 별도 임시 프로젝트에 `npm install`하고, 공개 패키지 이름으로 가져오는 소비자 코드와 업그레이드 예제를 DOM 없이 `--noEmit --strict --skipLibCheck false`로 검사했습니다. [후보 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/3158d53d1bcb179a34f044af583edc9378d38611) · [스코프 패키지 준비 스크립트](../scripts/pack-github-package.mjs)
+
+| 설치한 패키지 | TypeScript 6.0.3 | TypeScript 7.0.2 | 실제 Rust 계약 테스트 |
+| --- | --- | --- | --- |
+| `http-json-contract@0.1.3` | 통과 | 통과 | 41개 통과, 실패 0개 |
+| `@imhojeong/http-json-contract@0.1.3` | 통과 | 통과 | 41개 통과, 실패 0개 |
+
+macOS arm64에서 Node 24.22.1, npm 11.19.1, Rust 1.96.0으로 검증했습니다. 각 설치본에서 MIT 라이선스, README, ESM 진입점, 타입 선언을 확인했습니다. 실제 Rust v1·v2 서버를 서로 다른 로컬 포트에서 띄워 구·신 버전 조합을 포함한 전체 계약 테스트를 실행했습니다. 게시 후에는 두 레지스트리에서 내려받은 설치본으로 다시 확인합니다. [이전 게시 전 검증](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [이전 Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
 
 ### inside-next GET /todos 소비자 검증
 

@@ -32,6 +32,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 - [x] 두 아카이브를 각각 빈 프로젝트에 `npm install`하고 Node 24.22.1에서 DOM 없는 타입 검사와 실제 Rust 계약 테스트 35개를 각각 통과했습니다. [라이브러리 검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
 - [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일됩니다. CI에서도 설치한 후보에 대해 두 매핑을 검사합니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드) · [업그레이드 타입 검사](../examples/rust/consumer/upgrade-types.ts)
 - [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
+- [x] `inside-next`의 기존 `GET /todos` 소비자에 v0.1.3 후보를 설치해 필드 추가·이름 변경과 TypeScript 타입을 확인했습니다. [소비자 검증 결과](#inside-next-get-todos-소비자-검증)
 - [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
 
 ### 중복 Content-Type 교차 플랫폼 결과
@@ -87,6 +88,18 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 | Linux | 41개 통과 | 41개 통과 | 41개 통과 |
 
 로컬 임시 복사본의 오류 경로에 쿼리를 넣어 검출 여부도 확인했습니다. 로그 검증이 실패를 보고했고, 바깥 리포트에는 쿼리 값을 포함하지 않았습니다. [로그 검증 테스트](../examples/rust/consumer/todos-diagnostics.test.ts)
+
+### inside-next GET /todos 소비자 검증
+
+`inside-next`의 원격 `dev` 커밋 `9a7acbe`를 임시로 체크아웃했습니다. `http-json-contract`의 `aa9437e`에서 만든 `v0.1.3` tarball을 별도 소비자 프로젝트에 설치하고, 기존 Ky 1.14.2 파서와 PostgreSQL 17.6에 연결된 Rust 서버로 계약 테스트를 실행했습니다. [후보 패키지 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/aa9437e2e2bd3102b84547074dd0631056551395)
+
+| 검증 | 결과 |
+| --- | --- |
+| `priority: 0` 추가 | 통과. Todo ID와 정렬 순서, 체크 상태와 토글 동작이 유지됨 |
+| `completed`를 `is_completed`로 변경 | 검출. 완료된 Todo의 체크 상태가 `true`에서 `undefined`로, 다음 토글 값이 `false`에서 `true`로 바뀌는 것을 단언 |
+| TypeScript 5.9.3 타입 검사 | 통과. 기존 Ky 파서, 계약 검사 코드, 설치한 후보의 타입 선언을 포함해 `--noEmit --strict`로 검사 |
+
+Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통과했습니다. 이름 변경 테스트는 호환성 검사가 예상한 오류를 검출했을 때 통과합니다.
 
 ## 다음 작업
 

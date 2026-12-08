@@ -1,6 +1,6 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. npm의 최신 게시 버전은 `v0.1.2`이며, `v0.1.3` 변경은 GitHub PR에서 검토 중입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.3 PR](https://github.com/IMHOJEONG/http-json-contract/pull/1)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.3`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.3 PR](https://github.com/IMHOJEONG/http-json-contract/pull/1)
 
 ## 게시된 개선
 
@@ -9,6 +9,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.0` | 실제 Rust HTTP 응답을 기존 TypeScript 파서로 읽는 테스트를 추가했습니다. 필드 이름 변경이 소비자의 기본값 동작을 바꾸는 사례를 재현합니다. [첫 테스트 예제](../README.md#실제-rust-서버와-첫-계약-테스트-실행) |
 | `v0.1.1` | npm 검색 키워드와 GitHub 저장소·이슈 링크를 추가했습니다. [패키지 메타데이터](../package.json) |
 | `v0.1.2` | 요청 메서드, 헤더, JSON 본문, 기대 상태 코드, 빈 응답 검사를 추가했습니다. 별도 주소의 Rust 서버를 비교하고 `204`와 `HEAD` 응답을 검사합니다. [요청 예제](../examples/rust/consumer/request.test.ts) · [서버 비교](../examples/rust/consumer/version-compatibility.test.ts) |
+| `v0.1.3` | MIT 라이선스, 응답 헤더 검증, 엄격한 UTF-8 검사, 응답 크기 제한을 추가했습니다. 동일한 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인합니다. [변경 상세](#v013에-반영된-개선) · [게시본 설치 검증](#v013-게시본-설치-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -34,7 +35,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 - [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
 - [x] `inside-next`의 기존 `GET /todos` 소비자에 v0.1.3 후보를 설치해 필드 추가·이름 변경과 TypeScript 타입을 확인했습니다. [소비자 검증 결과](#inside-next-get-todos-소비자-검증)
 - [x] Windows·macOS·Linux의 9개 Node 조합에서 npm용 tarball 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인했습니다. [타입 검사 CI 결과](#typescript-6과-7-설치본-ci-결과)
-- [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
+- [x] 게시 후 두 레지스트리에서 `v0.1.3`을 별도 프로젝트에 설치해 실제 Rust 계약 테스트를 다시 실행했습니다. [게시본 설치 검증](#v013-게시본-설치-검증)
 
 ### 중복 Content-Type 교차 플랫폼 결과
 
@@ -124,9 +125,14 @@ macOS arm64에서 Node 24.22.1, npm 11.19.1, Rust 1.96.0으로 검증했습니�
 
 Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통과했습니다. 이름 변경 테스트는 호환성 검사가 예상한 오류를 검출했을 때 통과합니다.
 
-## 다음 작업
+## v0.1.3 게시본 설치 검증
 
-- **게시 후 설치 검증.** `v0.1.3` 게시 후 npm과 GitHub Packages의 배포본을 각각 설치하고 공개 API와 실제 Rust 계약 테스트를 확인합니다.
+2026-12-08에 PR #1의 머지 커밋 `aeb5012`를 기준으로 npm과 GitHub Packages에 게시했습니다. npm의 `latest`가 `0.1.3`인지와 레지스트리의 무결성 값이 게시에 사용한 아카이브와 일치하는지 확인했습니다. [머지 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/aeb501210c0f7e01b89decf11c0314222c90d18f) · [머지 후 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47992815606)
+
+| 레지스트리 | 별도 프로젝트에 설치한 패키지 | 실제 Rust 계약 테스트 |
+| --- | --- | --- |
+| npm | `http-json-contract@0.1.3` | macOS arm64, Node 24.22.1에서 41개 통과, 실패 0개. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.3) |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.3` | GitHub Actions의 Ubuntu, Node 24.22.1에서 41개 통과, 실패 0개. [게시 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47992846126) · [설치·테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47993111299) |
 
 ## 갱신 방법
 

@@ -17,6 +17,7 @@ if (manifest.version !== expectedVersion) {
 mkdirSync(output);
 cpSync(join(root, "dist"), join(output, "dist"), { recursive: true });
 cpSync(join(root, "README.md"), join(output, "README.md"));
+cpSync(join(root, "LICENSE"), join(output, "LICENSE"));
 writeFileSync(
   join(output, "package.json"),
   JSON.stringify(

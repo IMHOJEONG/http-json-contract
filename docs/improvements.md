@@ -1,0 +1,133 @@
+# http-json-contract 개선 이력과 다음 작업
+
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. npm의 최신 게시 버전은 `v0.1.2`이며, `v0.1.3` 변경은 GitHub PR에서 검토 중입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.3 PR](https://github.com/IMHOJEONG/http-json-contract/pull/1)
+
+## 게시된 개선
+
+| 버전 | 개선 내용 |
+| --- | --- |
+| `v0.1.0` | 실제 Rust HTTP 응답을 기존 TypeScript 파서로 읽는 테스트를 추가했습니다. 필드 이름 변경이 소비자의 기본값 동작을 바꾸는 사례를 재현합니다. [첫 테스트 예제](../README.md#실제-rust-서버와-첫-계약-테스트-실행) |
+| `v0.1.1` | npm 검색 키워드와 GitHub 저장소·이슈 링크를 추가했습니다. [패키지 메타데이터](../package.json) |
+| `v0.1.2` | 요청 메서드, 헤더, JSON 본문, 기대 상태 코드, 빈 응답 검사를 추가했습니다. 별도 주소의 Rust 서버를 비교하고 `204`와 `HEAD` 응답을 검사합니다. [요청 예제](../examples/rust/consumer/request.test.ts) · [서버 비교](../examples/rust/consumer/version-compatibility.test.ts) |
+
+GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
+
+## v0.1.3에 반영된 개선
+
+| 개선 | 확인할 수 있는 동작 |
+| --- | --- |
+| TypeScript 타입과 MIT 라이선스 | Linux, macOS, Windows의 각 Node 조합에서 DOM 타입 없이 같은 설치본을 TypeScript 6.0.3과 7.0.2로 검사합니다. 두 레지스트리용 아카이브에 MIT 라이선스를 포함합니다. [운영체제와 Node.js 지원 범위](../README.md#운영체제와-nodejs-지원-범위) · [라이선스](../LICENSE) |
+| 서버 구분과 배포 조합 | 오류의 `origin`으로 실패한 서버를 식별합니다. Rust와 TypeScript의 구·신 조합 네 가지를 실행해 앱 선배포나 서버 롤백 시 필수 `theme`이 빠지는 경우를 검출합니다. [배포 조합 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
+| 빈 응답과 스트림 오류 | 빈 `200 OK`를 허용합니다. 본문 데이터가 있으면 `UNEXPECTED_RESPONSE_BODY`, 스트림을 읽지 못하면 `RESPONSE_BODY_ERROR`, 헤더를 받은 뒤 본문이 멈추면 `TIMEOUT`을 보고합니다. [빈 응답 테스트](../examples/rust/consumer/no-content.test.ts) |
+| JSON 미디어 타입 | RFC 6838이 허용하는 문자가 들어간 `application/*+json`도 소비자 파서에 전달합니다. 중복 `Content-Type`은 `UNEXPECTED_CONTENT_TYPE`으로 거부하며, 따옴표 안 쉼표와 이스케이프된 따옴표가 있는 매개변수는 허용합니다. [Content-Type 검증 기준](../README.md#json-응답의-content-type-검증-v013) |
+| JSON 응답 헤더 | `requestWithMetadata()`에서 `data`, `status`, `headers`를 함께 확인합니다. 같은 `201`과 JSON에서 `Location`만 빠진 경우도 검출합니다. [헤더 예제](../README.md#json-본문과-응답-헤더-계약-v013) |
+| 엄격한 UTF-8 검증 | 잘못된 UTF-8 바이트를 소비자 파서 호출 전에 `RESPONSE_BODY_ERROR`로 보고합니다. 정상 한글, 이모지, 대체 문자 자체의 전달을 확인했습니다. [UTF-8 회귀 테스트](../examples/rust/consumer/request.test.ts) |
+| JSON 응답 크기 제한 | `maxResponseBytes`를 지정하면 실제로 읽은 본문 바이트를 셉니다. 경계값, 압축 해제한 응답, 길이 헤더가 없는 스트림의 조기 중단, 한도 도달 전 타임아웃을 검사합니다. [응답 크기 예제](../README.md#json-응답-크기-제한-v013) |
+| Node 22 타임아웃 전달 | 원래 취소 신호를 `fetch()`에 전달합니다. 실제 Rust 서버와 강제 가비지 컬렉션을 사용해 본문 읽기 중 1초 타임아웃을 검사합니다. [회귀 테스트](../examples/rust/consumer/request.test.ts) |
+| 같은 경로의 실패 진단 | `GET /todos (compact)`와 `GET /todos (full)`을 각각의 테스트 이름으로 표시합니다. 실제 Rust 503 응답으로 두 실패를 재현해 Node 테스트 리포트에 쿼리 문자열이 없는지 검사합니다. [CI 예제](../README.md#같은-경로의-실패를-테스트-이름으로-구분) |
+
+## v0.1.3 게시 전 확인
+
+- [x] npm용과 GitHub Packages용 아카이브에서 README, MIT 라이선스, ESM 진입점, TypeScript 선언을 확인했습니다.
+- [x] 최신 후보의 npm용·GitHub Packages용 tarball을 별도 빈 프로젝트에 `npm install`했습니다. 두 설치본 모두 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 41개를 통과했습니다. [게시 전 설치본 재검증](#npm과-github-packages-게시-전-설치본-재검증)
+- [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일됩니다. CI에서도 설치한 후보에 대해 두 매핑을 검사합니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드) · [업그레이드 타입 검사](../examples/rust/consumer/upgrade-types.ts)
+- [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
+- [x] `inside-next`의 기존 `GET /todos` 소비자에 v0.1.3 후보를 설치해 필드 추가·이름 변경과 TypeScript 타입을 확인했습니다. [소비자 검증 결과](#inside-next-get-todos-소비자-검증)
+- [x] Windows·macOS·Linux의 9개 Node 조합에서 npm용 tarball 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인했습니다. [타입 검사 CI 결과](#typescript-6과-7-설치본-ci-결과)
+- [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
+
+### 중복 Content-Type 교차 플랫폼 결과
+
+`70dd466`의 아홉 조합이 설치본 타입 검사와 실제 Rust 계약 테스트 40개를 각각 통과했습니다. macOS Node 22.18.0은 첫 실행에서 통과했습니다. macOS Node 26.8.1은 러너 배정 전에 취소된 첫 잡을 개별 재실행해 통과했습니다. 같은 라이브러리 코드의 문서 커밋에서도 Node 26.8.1이 통과했습니다. [최종 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146) · [macOS Node 22 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109610) · [macOS Node 26 재실행 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146745263416)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
+| macOS | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
+| Linux | CI 40개 통과 | CI 40개 통과 | CI 40개 통과 |
+
+npm용과 GitHub Packages용 후보 tarball을 각각 설치한 로컬 검증도 40개씩 통과했습니다.
+
+### Windows Node 22의 응답 본문 타임아웃 지연
+
+Windows Node 22.18.0의 원래 실행에서 한도가 설정된 JSON 응답의 타임아웃 테스트가 303.226초 뒤 통과했습니다. 같은 라이브러리의 별도 실행에서는 1.003초에 통과했습니다. 원본 테스트는 오류 코드와 상태를 단언하며, 경과 시간과 내부 `cause`는 단언하지 않습니다. [원래 Windows 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47848929146/job/146732109695) · [동일 코드 Windows 재검증](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47850899369/job/146738988738)
+
+Node 22.18.0의 내장 Undici 6.21.2에서는 가비지 컬렉션 뒤 복사된 요청으로 취소 신호가 전달되지 않을 수 있습니다. 이때 원래 신호는 만료되지만 본문 읽기가 계속되고, Undici의 기본 본문 타임아웃 300초가 뒤늦게 종료할 수 있습니다. 라이브러리는 이 시점에 이미 만료된 원래 신호를 보고 `TIMEOUT`으로 분류합니다. [Undici 이슈 #4068](https://github.com/nodejs/undici/issues/4068) · [상위 수정 #6070](https://github.com/nodejs/undici/pull/6070) · [Node 22.18.0의 본문 타임아웃 기본값](https://github.com/nodejs/node/blob/v22.18.0/deps/undici/undici.js#L7722-L7723)
+
+macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습니다. 진단에서 Undici의 본문 한도를 1.75초로 줄였습니다. 원래 신호는 1.002초에 만료됐지만, 가비지 컬렉션을 강제로 실행하자 본문 읽기는 2.003초에 `UND_ERR_BODY_TIMEOUT`으로 종료됐습니다. 원래 신호를 `fetch()`에 직접 전달한 대조 실험은 1.002초에 종료됐습니다.
+
+별도 Windows CI에서도 Node 22.18.0과 Undici 6.21.2의 기본 300초 본문 타임아웃으로 같은 현상을 재현했습니다. [Windows 진단 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47852441255/job/146744400475) · [진단 코드](https://github.com/IMHOJEONG/http-json-contract/blob/codex/windows-node22-timeout-probe/examples/rust/timeout-probe.mjs)
+
+| Windows 진단 조건 | 원래 신호 만료 | 본문 읽기 종료 | 내부 오류 |
+| --- | --- | --- | --- |
+| 대조 실행 | 1.005초 | 1.008초 | `TimeoutError` |
+| 가비지 컬렉션 유도 | 1.008초 | 303.084초 | `UND_ERR_BODY_TIMEOUT` |
+| 가비지 컬렉션 유도 및 원래 신호를 `fetch()`에 직접 전달 | 1.001초 | 1.002초 | `TimeoutError` |
+
+원래 303.226초 실행의 로그에는 내부 오류와 가비지 컬렉션 기록이 없습니다. 위 Windows 재현은 같은 지연을 일으키는 취소 전달 문제와 300초 본문 타임아웃 경로를 확인한 결과입니다.
+
+#### 수정과 회귀 테스트
+
+`fetch(request, { signal })`에 타임아웃용 원래 신호를 전달합니다. 회귀 테스트의 Rust 서버는 `200 OK` 헤더를 먼저 보내고 5초 뒤 JSON 본문을 보냅니다. 테스트는 본문을 기다리는 동안 GC를 강제하고, `timeoutMs: 1_000`에서 오류 코드가 `TIMEOUT`인지와 실제 경과 시간을 확인합니다. macOS Node 22.18.0에서 수정 전에는 약 5초 뒤 정상 응답이 도착해 테스트가 실패했습니다. 수정 후에는 GC 19회가 실행됐고 1.014초에 `TIMEOUT`을 반환했습니다. [GC 회귀 테스트](../examples/rust/consumer/request.test.ts)
+
+수정 커밋의 9개 CI 조합에서 설치본 타입 검사와 실제 Rust 계약 테스트 40개가 각각 통과했습니다. 아래는 강제 GC 회귀 테스트의 실측값입니다. Windows Node 22.18.0에서는 GC 22회 후 1.004초에 `TIMEOUT`을 반환했습니다. macOS Node 22와 26은 첫 잡이 러너 배정 전에 취소돼 같은 커밋에서 재실행했습니다. [수정 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/fe4b451f6b0d9ca906e0c46af48ba1e4b2fa3d15) · [최종 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47858400630) · [Windows Node 22 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47858400630/job/147176391018)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 1.004초 · GC 22회 | 1.007초 · GC 22회 | 1.002초 · GC 22회 |
+| macOS | 1.003초 · GC 24회 | 1.011초 · GC 24회 | 1.001초 · GC 24회 |
+| Linux | 1.002초 · GC 24회 | 1.001초 · GC 24회 | 1.000초 · GC 24회 |
+
+### 같은 경로의 실패 로그 CI 결과
+
+`4394c00`의 아홉 CI 조합에서 실제 Rust 계약 테스트 41개가 각각 통과했습니다. 모든 잡의 로그에서 `GET /todos (compact)`와 `GET /todos (full)`이 따로 표시됐고, 두 오류는 쿼리 없는 경로와 동일한 `UNEXPECTED_STATUS`·HTTP 503을 기록했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/4394c0042856de765accca214a2b541ca111334f) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47977730530)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 41개 통과 | 41개 통과 | 41개 통과 |
+| macOS | 41개 통과 | 41개 통과 | 41개 통과 |
+| Linux | 41개 통과 | 41개 통과 | 41개 통과 |
+
+로컬 임시 복사본의 오류 경로에 쿼리를 넣어 검출 여부도 확인했습니다. 로그 검증이 실패를 보고했고, 바깥 리포트에는 쿼리 값을 포함하지 않았습니다. [로그 검증 테스트](../examples/rust/consumer/todos-diagnostics.test.ts)
+
+### TypeScript 6과 7 설치본 CI 결과
+
+`f70dba0`의 Windows·macOS·Linux CI 9개 잡에서 v0.1.3 후보를 tarball로 빌드해 임시 소비자 프로젝트에 설치했습니다. 각 잡에서 같은 설치본의 타입 선언과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 검사해 총 18회 통과했습니다. 실제 Rust 계약 테스트도 잡마다 41개가 통과했습니다. 패키지 빌드에는 TypeScript 6.0.3을 사용하고 TypeScript 7.0.2는 CI의 임시 소비자에 설치합니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/f70dba0a518c0e7c5818d6dc4980c62f735feb7b) · [전체 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909239) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909190) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909063) |
+| macOS | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186908711) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909061) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909111) |
+| Linux | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909035) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909211) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909185) |
+
+### npm과 GitHub Packages 게시 전 설치본 재검증
+
+2026-12-08에 후보 커밋 `3158d53`으로 두 tarball을 다시 만들었습니다. npm용은 `npm pack`을 사용했고, GitHub Packages용은 게시 워크플로의 스코프 패키지 준비 스크립트를 실행한 뒤 `npm pack`으로 묶었습니다. 각 tarball을 별도 임시 프로젝트에 `npm install`하고, 공개 패키지 이름으로 가져오는 소비자 코드와 업그레이드 예제를 DOM 없이 `--noEmit --strict --skipLibCheck false`로 검사했습니다. [후보 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/3158d53d1bcb179a34f044af583edc9378d38611) · [스코프 패키지 준비 스크립트](../scripts/pack-github-package.mjs)
+
+| 설치한 패키지 | TypeScript 6.0.3 | TypeScript 7.0.2 | 실제 Rust 계약 테스트 |
+| --- | --- | --- | --- |
+| `http-json-contract@0.1.3` | 통과 | 통과 | 41개 통과, 실패 0개 |
+| `@imhojeong/http-json-contract@0.1.3` | 통과 | 통과 | 41개 통과, 실패 0개 |
+
+macOS arm64에서 Node 24.22.1, npm 11.19.1, Rust 1.96.0으로 검증했습니다. 각 설치본에서 MIT 라이선스, README, ESM 진입점, 타입 선언을 확인했습니다. 실제 Rust v1·v2 서버를 서로 다른 로컬 포트에서 띄워 구·신 버전 조합을 포함한 전체 계약 테스트를 실행했습니다. 게시 후에는 두 레지스트리에서 내려받은 설치본으로 다시 확인합니다. [이전 게시 전 검증](https://github.com/IMHOJEONG/http-json-contract/commit/7667b0f8642dacc0fdfc1b26215c27f0e971ced3) · [이전 Node 22·24 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47781262187)
+
+### inside-next GET /todos 소비자 검증
+
+`inside-next`의 원격 `dev` 커밋 `9a7acbe`를 임시로 체크아웃했습니다. `http-json-contract`의 `aa9437e`에서 만든 `v0.1.3` tarball을 별도 소비자 프로젝트에 설치하고, 기존 Ky 1.14.2 파서와 PostgreSQL 17.6에 연결된 Rust 서버로 계약 테스트를 실행했습니다. [후보 패키지 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/aa9437e2e2bd3102b84547074dd0631056551395)
+
+| 검증 | 결과 |
+| --- | --- |
+| `priority: 0` 추가 | 통과. Todo ID와 정렬 순서, 체크 상태와 토글 동작이 유지됨 |
+| `completed`를 `is_completed`로 변경 | 검출. 완료된 Todo의 체크 상태가 `true`에서 `undefined`로, 다음 토글 값이 `false`에서 `true`로 바뀌는 것을 단언 |
+| TypeScript 5.9.3 타입 검사 | 통과. `inside-next`의 락파일 버전으로 기존 Ky 파서, 계약 검사 코드, 설치한 후보의 타입 선언을 `--noEmit --strict`로 검사 |
+| TypeScript 7.0.2 타입 검사 | 통과. 별도 임시 프로젝트에 TypeScript 7.0.2와 동일한 후보 tarball을 설치해 같은 범위와 옵션으로 검사 |
+
+Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통과했습니다. 이름 변경 테스트는 호환성 검사가 예상한 오류를 검출했을 때 통과합니다.
+
+## 다음 작업
+
+- **게시 후 설치 검증.** `v0.1.3` 게시 후 npm과 GitHub Packages의 배포본을 각각 설치하고 공개 API와 실제 Rust 계약 테스트를 확인합니다.
+
+## 갱신 방법
+
+개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

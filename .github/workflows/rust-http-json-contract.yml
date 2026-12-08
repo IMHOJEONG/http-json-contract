@@ -11,8 +11,17 @@ permissions:
 
 jobs:
   contract:
-    runs-on: ubuntu-latest
+    name: Rust HTTP contract (${{ matrix.os }}, Node ${{ matrix.node.version || 'from .node-version' }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node:
+          - version: '22.18.0'
+          - version-file: .node-version
+          - version: '26.8.1'
     env:
       RUSTUP_TOOLCHAIN: "1.96.0"
     steps:
@@ -26,14 +35,19 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
-          node-version-file: .node-version
+          node-version: ${{ matrix.node.version }}
+          node-version-file: ${{ matrix.node.version-file }}
           cache: "pnpm"
 
       - name: Install Rust
+        shell: bash
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Pack the npm package and test the real Rust server
+      - name: Verify installed types and test the real Rust servers
+        shell: bash
+        env:
+          TYPESCRIPT_COMPAT_VERSION: '7.0.2'
         run: pnpm test:example

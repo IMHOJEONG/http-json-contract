@@ -4,13 +4,36 @@ Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱�
 
 [npm 패키지](https://www.npmjs.com/package/http-json-contract) · [GitHub 저장소와 예제](https://github.com/IMHOJEONG/http-json-contract)
 
+[본문 없는 응답과 오류 코드](#본문-없는-응답-계약) · [개선 이력과 다음 작업](docs/improvements.md)
+
 ## npm으로 설치
 
-Node.js 22.18 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
+Node.js 22.18.0 이상에서 사용할 수 있는 ESM 패키지이며, 런타임 의존성이 없습니다. 기존 TypeScript 프로젝트에서 개발 의존성으로 설치합니다.
 
 ```bash
 npm install -D http-json-contract
 ```
+
+### 운영체제와 Node.js 지원 범위
+
+GitHub Actions에서 Linux, macOS, Windows에 대해 Node.js `22.18.0`, [`.node-version`](.node-version)에 고정한 `24.22.1`, `26.8.1`로 패키지 설치본과 실제 Rust 서버 계약을 검사합니다. Node.js 22.18.0은 프로젝트가 선언한 최소 버전입니다. [CI 매트릭스](.github/workflows/rust-http-json-contract.yml) · [Node.js 22.18.0 릴리스 노트](https://nodejs.org/en/blog/release/v22.18.0)
+
+이미 실행 중인 HTTP 서버를 검사하려면 Node.js, npm 및 서버 주소가 필요합니다. 저장소의 Rust 예제까지 로컬에서 실행하려면 Rust와 Cargo를 설치합니다. 전체 예제 명령인 `pnpm test:example`은 Bash를 사용하므로 Windows에서는 Git Bash에서 실행합니다. Windows에서 Rust의 기본 MSVC 대상용으로 서버를 빌드하려면 Visual Studio의 C++ 빌드 도구가 필요합니다. [Rust의 Windows 설치 안내](https://rust-lang.github.io/rustup/installation/windows.html)
+
+### v0.1.2에서 v0.1.3으로 업그레이드
+
+오류 코드 전체를 `Record<JsonContractErrorCode, string>`으로 매핑하거나 완전성을 검사하는 `switch`에서 처리한다면, 새 코드 `RESPONSE_TOO_LARGE`를 추가합니다. 이 코드는 `maxResponseBytes`를 지정한 요청의 본문이 한도를 초과했을 때 발생합니다.
+
+```ts
+import type { JsonContractErrorCode } from "http-json-contract";
+
+const errorMessages = {
+  ...previousErrorMessages,
+  RESPONSE_TOO_LARGE: "응답 본문이 크기 제한을 초과했습니다.",
+} satisfies Record<JsonContractErrorCode, string>;
+```
+
+JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 서버나 프록시가 `Content-Type`을 여러 번 보내면 `UNEXPECTED_CONTENT_TYPE`이 발생하므로 응답에 단일 값만 보내도록 수정합니다. 오류 메시지에는 서버 `origin`이 포함됩니다. 서버 주소와 독립적으로 오류를 분류하려면 `code`를 사용합니다. [실패 원인 분류](#실패-원인-분류)
 
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
@@ -98,15 +121,79 @@ const preferences = await api.request(
 assert.equal(preferences.emailNotifications, false);
 ```
 
-`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`의 응답은 지정한 상태 코드와 JSON 미디어 타입을 충족해야 하며, `application/problem+json`도 지원합니다. 타임아웃은 네트워크 요청과 응답 본문 읽기에 적용됩니다. [요청 테스트](examples/rust/consumer/request.test.ts)
+`expectedStatus: 422`처럼 오류 응답의 상태 코드도 지정할 수 있습니다. `request()`는 `application/json`과 `application/problem+json` 같은 `application/*+json`을 지원합니다. v0.1.3부터 `application/vnd.acme!problem+json`처럼 미디어 하위 유형에 `!`, `#`, `$`, `&`, `^`가 포함된 경우에도 파서를 호출합니다. [요청 테스트](examples/rust/consumer/request.test.ts) · [RFC 6838의 미디어 타입 이름 규칙](https://www.rfc-editor.org/rfc/rfc6838.html#section-4.2)
 
-`createJsonContractClient()`는 `JsonContractRequestClient`를 반환합니다. `get()`만 사용하거나 테스트 더블을 만드는 코드는 기존 `JsonContractClient` 타입을 계속 사용할 수 있습니다.
+`createJsonContractClient()`는 v0.1.3부터 `JsonContractMetadataClient`를 반환합니다. 직접 만든 테스트 더블에는 필요한 메서드에 따라 `JsonContractClient` 또는 `JsonContractRequestClient` 타입을 사용할 수 있습니다.
+
+### JSON 응답의 Content-Type 검증 (v0.1.3)
+
+`get()`, `request()`, `requestWithMetadata()`는 JSON 응답에 단일 `Content-Type` 값을 요구합니다. Fetch가 여러 헤더를 하나로 합치는 경우, 따옴표 밖 쉼표에서 중복을 검출합니다. `UNEXPECTED_CONTENT_TYPE`은 파서를 호출하기 전에 발생하며, 오류의 `contentType`에는 Fetch가 받은 값이 남습니다.
+
+| 응답 헤더 사례 | 결과 |
+| --- | --- |
+| `application/json; charset=utf-8`과 `text/plain`이 함께 있음 | `UNEXPECTED_CONTENT_TYPE` |
+| 같은 `application/json; charset=utf-8` 헤더가 반복됨 | `UNEXPECTED_CONTENT_TYPE` |
+| `application/json; profile="a,b"` | 통과 |
+| `application/json; profile="a\",b"` | 통과. 이스케이프된 따옴표 뒤의 쉼표도 매개변수 값에 포함 |
+| `application/json; profile="a,b"` 뒤에 두 번째 헤더가 있음 | `UNEXPECTED_CONTENT_TYPE` |
+
+[실제 Rust 서버 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 9110 Content-Type 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3)
+
+### JSON 본문과 응답 헤더 계약 (v0.1.3)
+
+`client.requestWithMetadata(options, parse)`는 파싱한 `data`와 HTTP `status`, Fetch `headers`를 함께 반환합니다. 상태 코드와 JSON 미디어 타입, 본문 파싱은 `request()`와 같은 기준으로 확인합니다. 앱이 의존하는 헤더 값은 테스트에서 단언합니다.
+
+```ts
+const { data, status, headers } = await api.requestWithMetadata(
+  {
+    path: "/preferences",
+    method: "POST",
+    headers: { "x-contract-client": "typescript" },
+    json: { locale: "en-US", emailNotifications: false },
+    expectedStatus: 201,
+  },
+  parsePreferences,
+);
+assert.equal(status, 201);
+assert.equal(data.emailNotifications, false);
+assert.equal(headers.get("location"), "/preferences");
+```
+
+Rust 예제에서 `?omit_location=true`를 붙이면 같은 `201`과 JSON을 보냅니다. 헤더가 빠져 `headers.get("location")`은 `null`을 반환하고 마지막 단언이 실패합니다. [헤더 계약 테스트](examples/rust/consumer/request.test.ts)
+
+### JSON 응답 크기 제한 (v0.1.3)
+
+`createJsonContractClient()`에 양의 안전 정수인 `maxResponseBytes`를 지정하면 `get()`, `request()`, `requestWithMetadata()`가 읽을 수 있는 JSON 본문 크기를 제한합니다. 기본값은 제한 없음입니다.
+
+```ts
+const limited = createJsonContractClient({
+  baseUrl,
+  maxResponseBytes: 64 * 1024,
+});
+const preferences = await limited.get("/preferences", parsePreferences);
+```
+
+Fetch에서 전달받는 실제 본문 바이트를 누적하므로 `Content-Length`가 없는 응답도 검사합니다. gzip 응답은 압축을 푼 뒤의 바이트를 셉니다. 한도와 같은 크기까지 허용하며, 한도를 초과하면 스트림 읽기를 취소하고 파서 실행 전에 `RESPONSE_TOO_LARGE`를 보고합니다. 한도에 닿기 전에 본문 읽기 시간이 초과되면 `TIMEOUT`을 보고합니다. [응답 크기 회귀 테스트](examples/rust/consumer/request.test.ts)
 
 ### 본문 없는 응답 계약
 
-`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch 응답에 본문 스트림이 없는지 확인하고 `{ status, headers }`를 반환합니다. `204`는 `expectedStatus: 204`로 지정합니다. `HEAD`의 기대 상태 코드는 기본값인 `200`을 사용할 수 있습니다. 앱이 의존하는 헤더를 테스트에서 단언합니다. [204·HEAD 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
+`client.requestWithoutBody(options)`는 기대 상태 코드와 Fetch에서 읽을 수 있는 응답 본문을 확인합니다. 본문이 비어 있으면 `{ status, headers }`를 반환합니다. **v0.1.3부터 본문이 비어 있는 `200 OK`도 통과합니다.**
+
+| 응답 | 설정 또는 결과 |
+| --- | --- |
+| 본문이 빈 `200 OK` | 기본 기대 상태 코드인 `200`으로 통과 |
+| `204 No Content` | `expectedStatus: 204`를 지정하면 통과 |
+| 본문이 없는 `HEAD 200` | `method: "HEAD"`로 요청하고 반환값에서 응답 헤더 확인 |
+| 본문에 데이터가 있음 | `UNEXPECTED_RESPONSE_BODY` |
+| 응답 스트림을 읽는 중 오류 발생 | `RESPONSE_BODY_ERROR` |
+| 응답 본문 읽기 시간 초과 | `TIMEOUT` |
+
+아래 예제는 Rust 서버에서 빈 `200 OK`, `204`, `HEAD` 응답을 확인합니다. [실제 Rust 서버를 사용하는 테스트](examples/rust/consumer/no-content.test.ts) · [HTTP 응답 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.4.1)
 
 ```ts
+const empty = await api.requestWithoutBody({ path: "/empty-response" });
+assert.equal(empty.status, 200);
+
 const deleted = await api.requestWithoutBody({
   path: "/documents/42",
   method: "DELETE",
@@ -123,7 +210,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 
 ### 실패 원인 분류
 
-`JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 에러에는 `method`, 쿼리를 제외한 `path`, `expectedStatus`가 들어갑니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 기존처럼 `TypeError` 또는 `RangeError`로 보고합니다.
+`JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 클라이언트가 만든 에러에는 `method`, 쿼리를 제외한 `path`, `origin`, `expectedStatus`가 들어갑니다. `origin`은 에러 메시지에도 표시되므로 두 서버의 같은 경로에서 실패해도 어느 서버에서 발생했는지 확인할 수 있습니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 `TypeError` 또는 `RangeError`로 보고합니다.
 
 | 코드 | 의미 |
 | --- | --- |
@@ -131,10 +218,15 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `REQUEST_FAILED` | 네트워크나 전송 실패 |
 | `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
-| `UNEXPECTED_CONTENT_TYPE` | 응답에 JSON 미디어 타입이 없음 |
-| `UNEXPECTED_RESPONSE_BODY` | 본문 없는 응답을 기대했지만 본문 스트림이 반환됨 |
-| `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 |
+| `UNEXPECTED_CONTENT_TYPE` | 단일 JSON 미디어 타입을 확인할 수 없음. 중복 헤더 포함 |
+| `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
+| `RESPONSE_TOO_LARGE` | JSON 응답 본문이 설정한 바이트 한도를 초과함 |
+| `RESPONSE_BODY_ERROR` | 응답 본문 읽기 실패 또는 JSON 본문의 잘못된 UTF-8 |
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
+
+`timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
+
+v0.1.3부터 JSON 본문에 잘못된 UTF-8 바이트가 들어 있으면 소비자 파서를 호출하기 전에 `RESPONSE_BODY_ERROR`를 보고합니다. 오류 메시지의 `invalid UTF-8`로 인코딩 문제를 확인할 수 있습니다. 정상 한글, 이모지, 본문에 실제로 포함된 `�` 문자는 그대로 전달합니다. [UTF-8 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
 
 ### 별도 주소에서 실행 중인 Rust 버전 비교
 
@@ -155,21 +247,46 @@ API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 
   node --test examples/rust/consumer/version-compatibility.test.ts
 ```
 
-테스트는 두 서버에 같은 `parsePreferences`를 적용해 앱이 사용하는 `locale`과 `emailNotifications`를 비교합니다. v2에 `theme`을 추가하면 비교가 통과합니다. v2에서 `?rename_field=true`로 필드 이름을 변경하면 기존 파서가 `true`를 반환해 수신 거부가 깨졌음을 검출합니다. [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+#### 배포 순서와 롤백 확인
+
+Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고, TypeScript v2는 `theme`도 필수로 읽습니다. 같은 `GET /preferences`에 네 조합을 실행합니다. [TypeScript 구·신 파서](examples/rust/consumer/preferences.ts) · [버전 호환성 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+| Rust 서버 | TypeScript 파서 | 계약 결과 |
+| --- | --- | --- |
+| v1 | v1 | 통과. 기존 환경에서 `locale`과 알림 수신 거부 값이 유지됨 |
+| v2 | v1 | 통과. 서버를 먼저 배포해도 기존 앱 동작이 유지됨 |
+| v1 | v2 | `PARSER_ERROR`. 앱을 먼저 배포하거나 서버만 롤백하면 필수 `theme`이 누락됨 |
+| v2 | v2 | 통과. 새 앱이 `theme: "system"`을 읽음 |
+
+예제는 세 조합의 성공과 Rust v1·TypeScript v2 조합의 실패를 각각 단언합니다. 프로젝트에서 앱 선배포나 서버 단독 롤백을 지원하려면 해당 조합도 성공해야 합니다. 예를 들어 `theme`에 안전한 기본값을 넣고, 그 값이 유지되는지 검사할 수 있습니다.
+
+필드 추가와 이름 변경도 비교합니다. v2에서 `?rename_field=true`로 필드 이름을 바꾸면 기존 파서가 수신 거부 값 `false` 대신 기본값 `true`를 반환하고, 테스트는 이 차이를 검출합니다.
 
 ## GitHub Actions에서 실행
 
-[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. [`.node-version`](.node-version)의 Node.js와 Rust 1.96.0을 설치한 뒤, 아래 명령을 실행합니다.
+[워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. 운영체제와 Node.js의 각 조합에서 Rust 1.96.0으로 아래 명령을 실행합니다.
 
 ```yaml
 - name: Install dependencies
   run: pnpm install --frozen-lockfile --ignore-scripts
 
-- name: Pack the npm package and test the real Rust server
+- name: Verify installed types and test the real Rust servers
+  shell: bash
+  env:
+    TYPESCRIPT_COMPAT_VERSION: '7.0.2'
   run: pnpm test:example
 ```
 
-[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 같은 명령을 저장소 루트에서 실행하면 로컬에서도 확인할 수 있습니다. [기존 계약 테스트](examples/rust/consumer/contract.test.ts)
+[`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. CI는 같은 설치본과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 각각 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 저장소 루트에서 `TYPESCRIPT_COMPAT_VERSION=7.0.2 pnpm test:example`로 같은 검사를 실행할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+### 같은 경로의 실패를 테스트 이름으로 구분
+
+Rust 예제의 `GET /todos`는 `compact`와 `full` 요청 모두에 HTTP 503을 반환합니다. CI는 별도 Node 테스트 프로세스에서 두 실패를 재현하고, 각 실패 이름과 `UNEXPECTED_STATUS` 오류에 경로·상태가 들어 있는지 확인합니다. 리포트에서 쿼리 문자열이 발견되면 검증이 실패합니다. [실패 예제](examples/rust/consumer/todos-failure-example.ts) · [로그 검증 테스트](examples/rust/consumer/todos-diagnostics.test.ts)
+
+```text
+GET /todos (compact) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
+GET /todos (full) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
+```
 
 ## 브라우저 데모
 

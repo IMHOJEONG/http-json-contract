@@ -1,11 +1,14 @@
 use axum::{
     Json, Router,
-    extract::Query,
-    http::{HeaderMap, StatusCode},
+    body::Body,
+    extract::{Path, Query},
+    http::{HeaderMap, HeaderValue, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
+use std::{convert::Infallible, time::Duration};
 
 #[cfg(feature = "browser-demo")]
 mod browser;
@@ -68,6 +71,13 @@ const DEFAULT_PREFERENCES: Preferences = Preferences {
     email_notifications: false,
 };
 
+// Gzip-compressed JSON string containing "한글 😀" repeated 24 times.
+const GZIP_JSON: &[u8] = &[
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x53, 0x7a, 0x3b, 0x75, 0xce, 0xab,
+    0x1d, 0x0d, 0x0a, 0x1f, 0xe6, 0xcf, 0x68, 0x18, 0xd1, 0x4c, 0x25, 0x00, 0x80, 0xc4, 0xb0, 0x58,
+    0x0a, 0x01, 0x00, 0x00,
+];
+
 async fn preferences(Query(query): Query<PreferencesQuery>) -> Response {
     if query.rename_field == Some(true) {
         Json(RenamedPreferences {
@@ -104,7 +114,50 @@ struct PreferenceProblem {
     code: &'static str,
 }
 
+#[derive(Deserialize)]
+struct TodosQuery {
+    view: String,
+}
+
+async fn unavailable_todos(Query(query): Query<TodosQuery>) -> StatusCode {
+    match query.view.as_str() {
+        "compact" | "full" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_REQUEST,
+    }
+}
+
+async fn content_type_response(Path(example): Path<String>) -> Response {
+    let values: &[&str] = match example.as_str() {
+        "mixed" => &["application/json; charset=utf-8", "text/plain"],
+        "identical" => &[
+            "application/json; charset=utf-8",
+            "application/json; charset=utf-8",
+        ],
+        "after-quoted" => &[r#"application/json; profile="a,b""#, "text/plain"],
+        "quoted" => &[r#"application/json; profile="a,b""#],
+        "escaped" => &[r#"application/json; profile="a\",b""#],
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let mut response = Json(PreferenceProblem {
+        code: "content_type_example",
+    })
+    .into_response();
+    let headers = response.headers_mut();
+    headers.remove(CONTENT_TYPE);
+    for value in values {
+        headers.append(CONTENT_TYPE, HeaderValue::from_static(value));
+    }
+    response
+}
+
+#[derive(Deserialize)]
+struct CreatePreferencesQuery {
+    omit_location: Option<bool>,
+}
+
 async fn create_preferences(
+    Query(query): Query<CreatePreferencesQuery>,
     headers: HeaderMap,
     Json(preferences): Json<Preferences<String>>,
 ) -> Response {
@@ -123,7 +176,13 @@ async fn create_preferences(
             .into_response();
     }
 
-    (StatusCode::CREATED, Json(preferences)).into_response()
+    let mut response = (StatusCode::CREATED, Json(preferences)).into_response();
+    if query.omit_location != Some(true) {
+        response
+            .headers_mut()
+            .insert("location", HeaderValue::from_static("/preferences"));
+    }
+    response
 }
 
 #[tokio::main]
@@ -145,6 +204,26 @@ async fn main() -> std::io::Result<()> {
         .route("/v1/preferences", get(preferences))
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
+        .route("/todos", get(unavailable_todos))
+        .route("/content-type/{example}", get(content_type_response))
+        .route(
+            "/vendor-json",
+            get(|| async {
+                (
+                    [(
+                        "content-type",
+                        "application/vnd.acme!#$&^problem+json; charset=utf-8",
+                    )],
+                    Json(PreferenceProblem {
+                        code: "vendor_example",
+                    }),
+                )
+            }),
+        )
+        .route(
+            "/empty-response",
+            get(|| async { (StatusCode::OK, [("content-length", "0")]) }),
+        )
         .route(
             "/corrupt-response",
             get(|| async {
@@ -157,7 +236,62 @@ async fn main() -> std::io::Result<()> {
                 )
             }),
         )
-        .route("/slow", get(std::future::pending::<Json<Preferences>>));
+        .route("/unicode-response", get(|| async { Json("한글 😀 �") }))
+        .route(
+            "/gzip-response",
+            get(|| async {
+                (
+                    [
+                        ("content-type", "application/json"),
+                        ("content-encoding", "gzip"),
+                    ],
+                    GZIP_JSON,
+                )
+            }),
+        )
+        .route(
+            "/invalid-utf8",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    b"\"bad \xc3(\"".as_slice(),
+                )
+            }),
+        )
+        .route("/slow", get(std::future::pending::<Json<Preferences>>))
+        .route(
+            "/oversized-stream",
+            get(|| async {
+                let body = stream::iter([Ok::<_, Infallible>("\"12345678"), Ok("abcdefgh")])
+                    .chain(stream::pending());
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(body),
+                )
+            }),
+        )
+        .route(
+            "/stalled-response",
+            get(|| async {
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>()),
+                )
+            }),
+        )
+        .route(
+            "/delayed-response",
+            get(|| async {
+                let body = stream::once(async {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    Ok::<_, Infallible>("null")
+                });
+                (
+                    [("content-type", "application/json")],
+                    Body::from_stream(body),
+                )
+            }),
+        );
     #[cfg(feature = "browser-demo")]
     let app = browser::serve(app);
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:0".to_owned());

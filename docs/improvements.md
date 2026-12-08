@@ -76,6 +76,18 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 | macOS | 1.003초 · GC 24회 | 1.011초 · GC 24회 | 1.001초 · GC 24회 |
 | Linux | 1.002초 · GC 24회 | 1.001초 · GC 24회 | 1.000초 · GC 24회 |
 
+### 같은 경로의 실패 로그 CI 결과
+
+`4394c00`의 아홉 CI 조합에서 실제 Rust 계약 테스트 41개가 각각 통과했습니다. 모든 잡의 로그에서 `GET /todos (compact)`와 `GET /todos (full)`이 따로 표시됐고, 두 오류는 쿼리 없는 경로와 동일한 `UNEXPECTED_STATUS`·HTTP 503을 기록했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/4394c0042856de765accca214a2b541ca111334f) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47977730530)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 41개 통과 | 41개 통과 | 41개 통과 |
+| macOS | 41개 통과 | 41개 통과 | 41개 통과 |
+| Linux | 41개 통과 | 41개 통과 | 41개 통과 |
+
+로컬 임시 복사본의 오류 경로에 쿼리를 넣어 검출 여부도 확인했습니다. 로그 검증이 실패를 보고했고, 바깥 리포트에는 쿼리 값을 포함하지 않았습니다. [로그 검증 테스트](../examples/rust/consumer/todos-diagnostics.test.ts)
+
 ## 다음 작업
 
 - **게시 후 설치 검증.** `v0.1.3` 게시 후 npm과 GitHub Packages의 배포본을 각각 설치하고 공개 API와 실제 Rust 계약 테스트를 확인합니다.

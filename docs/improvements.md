@@ -147,9 +147,22 @@ macOS arm64, Node 24.22.1에서 npm용과 GitHub Packages용 후보 tarball 각�
 
 `inside-next` PR #5의 `60babbf`를 임시 체크아웃하고 v0.1.4 후보를 설치했습니다. PostgreSQL 17.6과 Rust 1.96.0으로 실행한 `GET /todos`에서 기존 Ky 동작 검사와 추가 스키마 검사 6개가 모두 통과했습니다. 필드 추가는 통과했고, 이름 변경은 `[0].completed`와 `[1].completed`, 문자열 변경은 `[1].completed`를 보고했습니다. TypeScript 5.9.3과 7.0.2도 통과했습니다. [기존 소비자 검증 기준 커밋](https://github.com/IMHOJEONG/inside-next/commit/60babbfbe6f9d555500d9ce7480125b21cb57bc4)
 
+### v0.1.4 교차 플랫폼 CI 결과
+
+첫 커밋 `703d318`의 Windows 세 잡은 Rust 테스트 전에 `ERR_PNPM_NO_OFFLINE_TARBALL`로 실패했습니다. 워크스페이스와 임시 npm 소비자 프로젝트가 다른 드라이브에 있어 pnpm 저장소가 달랐습니다. `e66cb43`에서 임시 프로젝트 설치를 `--prefer-offline`으로 바꿔 캐시에 없으면 고정 버전을 받을 수 있게 했습니다. 별도 빈 pnpm 저장소에서도 이 설치를 검증했습니다. [첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016186408) · [Windows 실패 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016186408/job/147305693294) · [수정 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/e66cb437824848d5d998596f4c36ed6f11fb03f4)
+
+수정 커밋의 9개 잡에서 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사에 총 18회 통과했고, 실제 Rust 계약 테스트도 각 잡에서 52개 통과했습니다. 각 로그에서 스키마 검증, 구·신 버전 조합, PATCH의 누락과 `null` 검사를 확인했습니다. [수정 후 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940071) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939952) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939964) |
+| macOS | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939658) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940033) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939914) |
+| Linux | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940025) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939977) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940066) |
+
+같은 게시본 검증 스크립트로 공개 npm에서 `http-json-contract@0.1.3`을 다시 설치했습니다. 레지스트리와 버전을 확인했고, v0.1.3의 Rust 계약 테스트 41개와 두 TypeScript 타입 검사가 통과했습니다.
+
 ### 다음 확인
 
-- [ ] GitHub Actions에서 Windows·macOS·Linux의 기존 Node 9개 조합을 확인합니다.
 - [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
 
 ## 갱신 방법

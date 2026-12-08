@@ -161,8 +161,28 @@ macOS arm64, Node 24.22.1에서 npm용과 GitHub Packages용 후보 tarball 각�
 
 같은 게시본 검증 스크립트로 공개 npm에서 `http-json-contract@0.1.3`을 다시 설치했습니다. 레지스트리와 버전을 확인했고, v0.1.3의 Rust 계약 테스트 41개와 두 TypeScript 타입 검사가 통과했습니다.
 
+### 실패 로그와 필수 배포 조합
+
+별도 `node --test` 프로세스에서 실제 Rust 응답의 스키마 오류와 파서 오류를 발생시켰습니다. 로그에는 두 테스트 이름, `PARSER_ERROR`, 서버, 스키마 오류의 `todos[1].completed`가 표시됐습니다. 합성 본문, 인증 헤더 값, 쿼리 값은 출력되지 않았습니다. [실패 예제](../examples/rust/consumer/schema-failure-example.ts) · [로그 검증](../examples/rust/consumer/ci-examples.test.ts)
+
+서버 선배포에 필요한 조합만 검사하면 종료 코드 `0`이었습니다. 서버 단독 롤백을 필수로 지정하면 Rust v1과 TypeScript v2에서 `PARSER_ERROR`가 발생하고 종료 코드 `1`을 반환했습니다. [배포 정책 예제](../examples/rust/consumer/deployment-policy-example.ts)
+
+macOS arm64의 Node 24.22.1에서 두 TypeScript 버전과 실제 Rust 계약 테스트 54개가 통과했습니다. 별도 임시 복사본에서 원본 예외를 출력하거나 필수 조합 실패를 성공으로 처리하도록 바꾸면, 두 회귀 테스트가 각각 실패하는 것도 확인했습니다.
+
+### Content-Type, 실패 단계, 파서 대기 제한
+
+| 개선 | 검증 결과 |
+| --- | --- |
+| `Content-Type` 매개변수 문법 | 값이 빠진 `charset`, 빈 할당 `charset=`, 따옴표가 닫힌 뒤의 잘못된 문자를 `UNEXPECTED_CONTENT_TYPE`으로 검출했습니다. 유효한 여러 매개변수, 빈 매개변수 구간, 따옴표 안 쉼표·세미콜론과 이스케이프된 따옴표는 통과했습니다. [HTTP 매개변수 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.6) |
+| JSON 문법과 스키마 단계 | 깨진 JSON은 검증기 호출 전에 `PARSER_ERROR`와 `phase: "json"`으로 보고했습니다. 유효한 JSON에서 필드 계약이 깨지면 같은 코드와 `phase: "schema"`, 실패 경로를 보고했습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts) |
+| 선택형 파서 대기 제한 | `parserTimeoutMs`를 넘으면 `TIMEOUT`과 `phase: "parser"`로 보고합니다. 먼저 끝난 파서 결과와 파서 오류, 네트워크 타임아웃의 구분, 타임아웃 뒤의 파서 거부를 확인했습니다. [요청 테스트](../examples/rust/consumer/request.test.ts) |
+
+macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packages용 tarball 설치본이 모두 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 통과했습니다. 첫 Node 24.22.1 실행에서 기존 강제 GC 타임아웃 테스트가 560.654초에 실패했습니다. 지연 원인은 확인하지 못했습니다. 두 tarball의 재실행에서는 GC 24회 후 1.001초에 각각 타임아웃을 반환했습니다.
+
 ### 다음 확인
 
+- [ ] 실패 로그, 필수 배포 조합, HTTP 매개변수와 파서 개선을 포함한 후보의 교차 플랫폼 CI를 다시 확인합니다.
+- [ ] 게시 직후 레지스트리의 버전 반영 지연만 제한 시간 동안 재시도하도록 개선합니다.
 - [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
 
 ## 갱신 방법

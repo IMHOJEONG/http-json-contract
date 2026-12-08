@@ -37,7 +37,7 @@ JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 서버나 
 
 ### v0.1.3에서 v0.1.4로 업그레이드
 
-v0.1.4 후보는 기존 파서 콜백과 `JsonContractErrorCode`의 오류 코드를 유지합니다. 스키마 연결과 실패 리포트는 원하는 테스트에 추가할 수 있습니다. [스키마 연결](#스키마로-응답-검사-v014)
+v0.1.4 후보는 기존 파서 콜백과 `JsonContractErrorCode`의 오류 코드를 유지합니다. 스키마 연결, 실패 리포트, 파서 대기 제한은 원하는 테스트에 추가할 수 있습니다. 잘못된 `Content-Type` 매개변수는 이제 `UNEXPECTED_CONTENT_TYPE`으로 보고합니다. [스키마 연결](#스키마로-응답-검사-v014) · [Content-Type 검증](#json-응답의-content-type-검증-v013)
 
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
@@ -129,6 +129,10 @@ try {
 
 예제 스키마에서 `priority`가 추가된 응답은 통과합니다. 두 번째 항목의 `completed`가 누락되거나 문자열 `"false"`로 오면 리포트의 코드가 `PARSER_ERROR`이고 `fieldPaths`에 `todos[1].completed`가 들어갑니다. 리포트는 테스트 이름, 요청 경로와 서버, 상태 코드, 스키마 경로를 담습니다. 원본 본문과 헤더, 쿼리 값, 파서 예외의 메시지는 리포트에 복사하지 않습니다. 테스트 이름과 동적 필드명에는 공개 가능한 값을 사용합니다.
 
+`parseWithSchema()`에서 JSON 문법이 깨지면 `phase: "json"`을 기록합니다. 유효한 JSON이 스키마와 어긋나면 `phase: "schema"`와 필드 경로를 기록합니다. 두 경우 모두 `PARSER_ERROR`로 분류합니다. [JSON·스키마 구분 테스트](examples/rust/consumer/schema.test.ts)
+
+CI에서는 위처럼 선택된 필드로 새 오류를 만들어 테스트를 실패시키면 됩니다. 예제는 실제 `node --test` 프로세스에서 스키마 오류와 원문을 포함한 파서 오류를 발생시킵니다. 두 실패가 보고되고 합성 응답 값, 인증 헤더 값, 쿼리 값이 로그에 없는지 확인합니다. [실패 예제](examples/rust/consumer/schema-failure-example.ts) · [로그 검증](examples/rust/consumer/ci-examples.test.ts)
+
 ### 요청 API (v0.1.2)
 
 `client.request(options, parse)`는 `path`와 함께 `method`, `headers`, `json`, `expectedStatus`를 받습니다. 기본 메서드와 상태 코드는 `GET`과 `200`입니다. `json`을 넘기면 JSON으로 직렬화하고 `Content-Type`의 기본값으로 `application/json`을 사용합니다. `Accept`의 기본값은 `application/json`입니다. 아래 `api`와 `parsePreferences`는 앞의 테스트에서 가져옵니다.
@@ -162,6 +166,9 @@ assert.equal(preferences.emailNotifications, false);
 | `application/json; profile="a,b"` | 통과 |
 | `application/json; profile="a\",b"` | 통과. 이스케이프된 따옴표 뒤의 쉼표도 매개변수 값에 포함 |
 | `application/json; profile="a,b"` 뒤에 두 번째 헤더가 있음 | `UNEXPECTED_CONTENT_TYPE` |
+| `application/json; charset` 또는 `application/json; charset=` | v0.1.4부터 `UNEXPECTED_CONTENT_TYPE` |
+| `application/json; profile="a,b" trailing` | v0.1.4부터 `UNEXPECTED_CONTENT_TYPE` |
+| `application/json; charset=utf-8; ; profile="a;b,c";` | 통과. RFC 9110의 빈 매개변수 구간과 따옴표 안 구분자 허용 |
 
 [실제 Rust 서버 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 9110 Content-Type 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3)
 
@@ -242,7 +249,7 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | --- | --- |
 | `INVALID_REQUEST` | 요청 구성 또는 JSON 직렬화 실패 |
 | `REQUEST_FAILED` | 네트워크나 전송 실패 |
-| `TIMEOUT` | 요청 또는 응답 본문 읽기 시간 초과 |
+| `TIMEOUT` | 요청, 응답 본문 읽기, 또는 설정한 파서 대기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 단일 JSON 미디어 타입을 확인할 수 없음. 중복 헤더 포함 |
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
@@ -251,6 +258,8 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 
 `timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
+
+파서 결과를 기다리는 시간을 제한하려면 `createJsonContractClient({ baseUrl, parserTimeoutMs: 500 })`을 사용합니다. 본문을 읽고 디코딩한 뒤 파서 호출 시점부터 밀리초를 셉니다. 시간 제한을 넘으면 상태 코드와 함께 `TIMEOUT`, `phase: "parser"`를 기록합니다. 옵션을 생략하면 파서에는 별도 대기 제한이 적용되지 않습니다. 이 옵션은 라이브러리가 결과를 기다리는 시간을 제한하므로, 동기 작업을 중단하거나 실행 중인 비동기 작업을 취소하려면 파서에서 별도로 처리해야 합니다.
 
 v0.1.3부터 JSON 본문에 잘못된 UTF-8 바이트가 들어 있으면 소비자 파서를 호출하기 전에 `RESPONSE_BODY_ERROR`를 보고합니다. 오류 메시지의 `invalid UTF-8`로 인코딩 문제를 확인할 수 있습니다. 정상 한글, 이모지, 본문에 실제로 포함된 `�` 문자는 그대로 전달합니다. [UTF-8 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
 
@@ -289,6 +298,15 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 필드 추가와 이름 변경도 비교합니다. v2에서 `?rename_field=true`로 필드 이름을 바꾸면 기존 파서가 수신 거부 값 `false` 대신 기본값 `true`를 반환하고, 테스트는 이 차이를 검출합니다.
 
 v0.1.4의 `runContractMatrix({ servers, consumers, check })`는 서버 두 개와 소비자 두 개를 조합합니다. 각 항목은 `{ name, value }`이며, `check`에서 기존 파서와 앱 동작 단언을 실행합니다. 네 결과는 서버 순서와 소비자 순서대로 반환됩니다. 실패한 조합에는 원본 오류와 `ok: false`가 남으므로, 테스트에서 배포에 필요한 조합이 모두 성공했는지 판단할 수 있습니다. [배포 조합 헬퍼 예제](examples/rust/consumer/version-compatibility.test.ts)
+
+위의 Rust v1·v2 서버 주소를 환경 변수에 설정하고 아래 예제를 실행합니다. 기본 정책은 서버 선배포에 필요한 조합을 검사해 종료 코드 `0`을 반환합니다. `REQUIRE_SERVER_ROLLBACK=1`을 설정하면 새 앱과 구 서버의 조합도 필수가 되고, 이 예제에서는 `PARSER_ERROR`와 해당 조합 이름이 출력되며 종료 코드 `1`을 반환합니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
+
+```bash
+API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 \
+  node --test examples/rust/consumer/deployment-policy-example.ts
+API_BASE_URL=http://127.0.0.1:4101 CANDIDATE_API_BASE_URL=http://127.0.0.1:4102 \
+  REQUIRE_SERVER_ROLLBACK=1 node --test examples/rust/consumer/deployment-policy-example.ts
+```
 
 #### PATCH에서 필드 누락과 null 구분
 

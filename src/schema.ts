@@ -40,10 +40,21 @@ export class SchemaValidationError extends Error {
   }
 }
 
+export class SchemaJsonSyntaxError extends SyntaxError {
+  constructor(cause: unknown) {
+    super("response body is not valid JSON", { cause });
+  }
+}
+
 /** Adapt a Standard Schema to the client's existing response parser interface. */
 export function parseWithSchema<T>(schema: JsonContractSchema<T>): (body: string) => Promise<T> {
   return async (body) => {
-    const input: unknown = JSON.parse(body);
+    let input: unknown;
+    try {
+      input = JSON.parse(body);
+    } catch (cause) {
+      throw new SchemaJsonSyntaxError(cause);
+    }
     const result = await schema["~standard"].validate(input);
     if (result.issues) throw new SchemaValidationError(result.issues);
     return result.value;

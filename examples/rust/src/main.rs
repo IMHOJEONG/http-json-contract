@@ -179,6 +179,11 @@ async fn schema_todos(Path(example): Path<String>) -> Response {
         "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
         "renamed" => (None, Some(false), None),
         "string-completed" => (Some(Completion::Text("false")), None, None),
+        "report-fixture" => (
+            Some(Completion::Text("schema-log-body-fixture")),
+            None,
+            None,
+        ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
 
@@ -211,6 +216,10 @@ async fn content_type_response(Path(example): Path<String>) -> Response {
         "after-quoted" => &[r#"application/json; profile="a,b""#, "text/plain"],
         "quoted" => &[r#"application/json; profile="a,b""#],
         "escaped" => &[r#"application/json; profile="a\",b""#],
+        "missing-value" => &["application/json; charset"],
+        "empty-value" => &["application/json; charset="],
+        "after-value" => &[r#"application/json; profile="a,b" trailing"#],
+        "parameters" => &[r#"application/json ; charset=utf-8; ; profile="a;b,c";"#],
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
 
@@ -316,6 +325,10 @@ async fn main() -> std::io::Result<()> {
             }),
         )
         .route("/unicode-response", get(|| async { Json("한글 😀 �") }))
+        .route(
+            "/invalid-json",
+            get(|| async { ([("content-type", "application/json")], r#"{"todos":"#) }),
+        )
         .route(
             "/gzip-response",
             get(|| async {

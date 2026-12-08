@@ -1,4 +1,4 @@
-import { SchemaValidationError } from "./schema.js";
+import { SchemaJsonSyntaxError, SchemaValidationError } from "./schema.js";
 
 export { runContractMatrix, type ContractMatrixResult } from "./matrix.js";
 export { parseWithSchema, type JsonContractSchema } from "./schema.js";
@@ -6,6 +6,7 @@ export { parseWithSchema, type JsonContractSchema } from "./schema.js";
 export interface JsonContractOptions {
   baseUrl: string | URL;
   timeoutMs?: number;
+  parserTimeoutMs?: number;
   maxResponseBytes?: number;
 }
 
@@ -58,6 +59,8 @@ export type JsonContractErrorCode =
   | "RESPONSE_BODY_ERROR"
   | "PARSER_ERROR";
 
+export type JsonContractFailurePhase = "json" | "schema" | "parser";
+
 interface FailureDetails {
   method: string;
   path: string;
@@ -66,6 +69,7 @@ interface FailureDetails {
   status?: number;
   contentType?: string | null;
   cause?: unknown;
+  phase?: JsonContractFailurePhase;
 }
 
 export class JsonContractError extends Error {
@@ -76,6 +80,7 @@ export class JsonContractError extends Error {
   readonly expectedStatus: number;
   readonly status: number | undefined;
   readonly contentType: string | null | undefined;
+  readonly phase?: JsonContractFailurePhase;
 
   constructor(
     code: JsonContractErrorCode,
@@ -94,6 +99,7 @@ export class JsonContractError extends Error {
     this.expectedStatus = details.expectedStatus;
     this.status = details.status;
     this.contentType = details.contentType;
+    this.phase = details.phase;
   }
 }
 
@@ -107,6 +113,7 @@ export type JsonContractFailure =
     readonly origin: string | undefined;
     readonly expectedStatus: number;
     readonly status: number | undefined;
+    readonly phase?: JsonContractFailurePhase;
     readonly fieldPaths?: readonly string[];
   };
 
@@ -121,35 +128,68 @@ export function formatContractFailure(testName: string, error: unknown): JsonCon
     origin: error.origin,
     expectedStatus: error.expectedStatus,
     status: error.status,
+    ...(error.phase === undefined ? {} : { phase: error.phase }),
     ...(error.cause instanceof SchemaValidationError ? { fieldPaths: error.cause.paths } : {}),
   };
 }
 
+const httpToken = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+const httpQuotedString = String.raw`"(?:[\t\x20-\x21\x23-\x5B\x5D-\x7E\x80-\xFF]|\\[\t\x20-\x7E\x80-\xFF])*"`;
+const mediaTypeParameter = new RegExp(
+  String.raw`[\t ]*;[\t ]*(?:${httpToken}=(?:${httpToken}|${httpQuotedString}))?`,
+  "y",
+);
+
 function isJsonContentType(contentType: string | null): boolean {
   if (!contentType) return false;
 
-  const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase();
+  const value = contentType.replace(/^[\t ]+|[\t ]+$/g, "");
+  const parameterStart = value.indexOf(";");
+  const mediaType = (parameterStart === -1 ? value : value.slice(0, parameterStart))
+    .replace(/[\t ]+$/, "")
+    .toLowerCase();
   // RFC 6838 allows punctuation such as ! and ^ in media subtype names.
   if (
     mediaType !== "application/json" &&
-    !/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType ?? "")
+    !/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType)
   ) {
     return false;
   }
 
-  // Fetch combines repeated header fields into one comma-separated value.
-  let quoted = false;
-  for (let index = 0; index < contentType.length; index++) {
-    const character = contentType[index];
-    if (character === '"') {
-      quoted = !quoted;
-    } else if (quoted && character === "\\") {
-      index++;
-    } else if (!quoted && character === ",") {
-      return false;
-    }
+  if (parameterStart === -1) return true;
+  // Consume RFC 9110 parameters in order. A comma between combined header values
+  // is invalid here, while quoted commas and escaped characters remain valid.
+  mediaTypeParameter.lastIndex = parameterStart;
+  while (mediaTypeParameter.lastIndex < value.length) {
+    if (!mediaTypeParameter.test(value)) return false;
   }
-  return !quoted;
+  return true;
+}
+
+function validateTimeout(name: string, value: number): void {
+  if (!Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+    throw new RangeError(name + " must be an integer between 1 and 2147483647");
+  }
+}
+
+class ParserTimeoutError extends Error {}
+
+async function parseResponse<T>(
+  parse: (body: string) => T | Promise<T>,
+  body: string,
+  timeoutMs: number | undefined,
+): Promise<T> {
+  if (timeoutMs === undefined) return parse(body);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
+  });
+  try {
+    return await Promise.race([parse(body), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function readResponseBody<T>(
@@ -227,6 +267,7 @@ async function readLimitedResponseBody(
 export function createJsonContractClient({
   baseUrl,
   timeoutMs = 5_000,
+  parserTimeoutMs,
   maxResponseBytes,
 }: JsonContractOptions): JsonContractMetadataClient {
   const base = new URL(baseUrl);
@@ -236,14 +277,9 @@ export function createJsonContractClient({
   ) {
     throw new TypeError("baseUrl must be an HTTP(S) origin");
   }
-  if (
-    !Number.isInteger(timeoutMs) ||
-    timeoutMs < 1 ||
-    timeoutMs > 2_147_483_647
-  ) {
-    throw new RangeError(
-      "timeoutMs must be an integer between 1 and 2147483647",
-    );
+  validateTimeout("timeoutMs", timeoutMs);
+  if (parserTimeoutMs !== undefined) {
+    validateTimeout("parserTimeoutMs", parserTimeoutMs);
   }
   if (
     maxResponseBytes !== undefined &&
@@ -390,13 +426,23 @@ export function createJsonContractClient({
     }
 
     try {
-      const data = await parse(raw);
+      const data = await parseResponse(parse, raw, parserTimeoutMs);
       return { data, status: response.status, headers: response.headers };
     } catch (cause) {
+      if (cause instanceof ParserTimeoutError) {
+        throw new JsonContractError("TIMEOUT", cause.message, {
+          ...responseDetails, cause, phase: "parser",
+        });
+      }
+      const phase = cause instanceof SchemaJsonSyntaxError
+        ? "json"
+        : cause instanceof SchemaValidationError
+          ? "schema"
+          : undefined;
       throw new JsonContractError(
         "PARSER_ERROR",
         "consumer parser rejected the response",
-        { ...responseDetails, cause },
+        { ...responseDetails, cause, phase },
       );
     }
   };

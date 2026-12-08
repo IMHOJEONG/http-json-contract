@@ -44,6 +44,7 @@ for (const [name, parse] of Object.entries(parsers)) {
           assert.deepEqual(formatContractFailure(testName, error), {
             testName,
             code: "PARSER_ERROR",
+            phase: "schema",
             method: "GET",
             path,
             origin: new URL(baseUrl).origin,
@@ -57,6 +58,33 @@ for (const [name, parse] of Object.entries(parsers)) {
     });
   }
 }
+
+test("identifies malformed JSON before calling the schema validator", async () => {
+  let validated = false;
+  const parse = parseWithSchema({
+    "~standard": {
+      version: 1,
+      validate() {
+        validated = true;
+        return { value: undefined };
+      },
+    },
+  });
+  await assert.rejects(api.get("/invalid-json", parse), (error) => {
+    assert.deepEqual(formatContractFailure("GET /invalid-json", error), {
+      testName: "GET /invalid-json",
+      code: "PARSER_ERROR",
+      phase: "json",
+      method: "GET",
+      path: "/invalid-json",
+      origin: new URL(baseUrl).origin,
+      status: 200,
+      expectedStatus: 200,
+    });
+    return true;
+  });
+  assert.equal(validated, false);
+});
 
 test("preserves async schema transformations and their output type", async () => {
   const parse = parseWithSchema(z.string().transform(async (text) => text.length));

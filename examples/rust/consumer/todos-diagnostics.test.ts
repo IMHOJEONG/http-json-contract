@@ -1,26 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { runConsumerExample } from "./run-consumer-example.ts";
 
 const baseUrl = process.env.API_BASE_URL;
 assert.ok(baseUrl, "API_BASE_URL is required");
 
 test("identifies both failed todos cases while omitting their queries from the errors", (context) => {
-  const example = fileURLToPath(
-    new URL("./todos-failure-example.ts", import.meta.url),
-  );
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  const run = spawnSync(
-    process.execPath,
-    ["--test", "--test-reporter=tap", example],
-    { env, encoding: "utf8", timeout: 15_000 },
-  );
-  assert.ifError(run.error);
+  const run = runConsumerExample(new URL("./todos-failure-example.ts", import.meta.url));
   assert.equal(run.status, 1, "Expected the two example tests to fail");
 
-  const log = run.stdout + run.stderr;
+  const { log } = run;
   assert.equal(
     /\/todos\?|view(?:=|%3d)/i.test(log),
     false,

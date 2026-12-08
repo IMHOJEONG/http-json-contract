@@ -1,0 +1,94 @@
+name: Verify GitHub Packages v0.1.3
+
+on:
+  push:
+    branches: [codex/verify-github-packages-v0.1.3]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  published-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUSTUP_TOOLCHAIN: "1.96.0"
+    steps:
+      - name: Check out the exact release
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: aeb501210c0f7e01b89decf11c0314222c90d18f
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version-file: .node-version
+          registry-url: https://npm.pkg.github.com
+          scope: "@imhojeong"
+
+      - name: Install the scoped registry package in a clean project
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          consumer="$RUNNER_TEMP/github-package-consumer"
+          mkdir "$consumer"
+          cd "$consumer"
+          printf '{"private":true,"type":"module"}\n' > package.json
+          npm install --ignore-scripts --no-audit --no-fund --save-exact \
+            '@imhojeong/http-json-contract@0.1.3' --registry=https://npm.pkg.github.com
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import {readFileSync} from "node:fs";
+            import {createJsonContractClient} from "@imhojeong/http-json-contract";
+            const key = "node_modules/@imhojeong/http-json-contract";
+            const installed = JSON.parse(readFileSync("package-lock.json")).packages[key];
+            assert.equal(installed.version, "0.1.3");
+            assert.equal(new URL(installed.resolved).origin, "https://npm.pkg.github.com");
+            assert.equal(typeof createJsonContractClient, "function");
+            console.log("Installed @imhojeong/http-json-contract@0.1.3 from npm.pkg.github.com");
+          '
+
+      - name: Run the installed package against real Rust servers
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --locked --manifest-path examples/rust/Cargo.toml --target-dir "$RUNNER_TEMP/rust-target"
+          server="$RUNNER_TEMP/rust-target/debug/json-contract-example"
+          server_dir="$(mktemp -d)"
+          baseline_pid=
+          candidate_pid=
+          cleanup() {
+            for pid in "$baseline_pid" "$candidate_pid"; do
+              if [[ -n "$pid" ]]; then
+                kill "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+              fi
+            done
+          }
+          trap cleanup EXIT
+          BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v1 "$server" > "$server_dir/baseline" &
+          baseline_pid=$!
+          BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v2 "$server" > "$server_dir/candidate" &
+          candidate_pid=$!
+          for ((i = 0; i < 100; i++)); do
+            if [[ -s "$server_dir/baseline" && -s "$server_dir/candidate" ]]; then
+              break
+            fi
+            sleep 0.1
+          done
+          test -s "$server_dir/baseline"
+          test -s "$server_dir/candidate"
+          export API_BASE_URL="$(< "$server_dir/baseline")"
+          export CANDIDATE_API_BASE_URL="$(< "$server_dir/candidate")"
+          test "$API_BASE_URL" != "$CANDIDATE_API_BASE_URL"
+          consumer="$RUNNER_TEMP/github-package-consumer"
+          cp examples/rust/consumer/*.ts "$consumer/"
+          cd "$consumer"
+          sed -i 's/"http-json-contract"/"@imhojeong\/http-json-contract"/g' ./*.ts
+          node --expose-gc --test --test-reporter=tap ./*.test.ts | tee "$server_dir/results"
+          grep -Fx '# pass 41' "$server_dir/results"
+          grep -Fx '# fail 0' "$server_dir/results"

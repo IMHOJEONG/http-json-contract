@@ -33,6 +33,7 @@ GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만�
 - [x] 게시된 `v0.1.2`의 전체 오류 코드 매핑이 `v0.1.3`에서는 실패하고, `RESPONSE_TOO_LARGE`를 추가하면 두 후보 모두 컴파일됩니다. CI에서도 설치한 후보에 대해 두 매핑을 검사합니다. [업그레이드 안내](../README.md#v012에서-v013으로-업그레이드) · [업그레이드 타입 검사](../examples/rust/consumer/upgrade-types.ts)
 - [x] 실제 Rust 서버에서 다른 값·같은 값·따옴표가 닫힌 뒤 이어지는 중복 헤더를 검출하고, 따옴표 안 쉼표와 이스케이프된 따옴표는 허용하는 것을 확인했습니다. [회귀 테스트](../examples/rust/consumer/request.test.ts)
 - [x] `inside-next`의 기존 `GET /todos` 소비자에 v0.1.3 후보를 설치해 필드 추가·이름 변경과 TypeScript 타입을 확인했습니다. [소비자 검증 결과](#inside-next-get-todos-소비자-검증)
+- [x] Windows·macOS·Linux의 9개 Node 조합에서 npm용 tarball 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인했습니다. [타입 검사 CI 결과](#typescript-6과-7-설치본-ci-결과)
 - [ ] 게시가 완료되면 두 레지스트리의 `v0.1.3` 설치본으로 계약 테스트를 다시 실행합니다.
 
 ### 중복 Content-Type 교차 플랫폼 결과
@@ -88,6 +89,16 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 | Linux | 41개 통과 | 41개 통과 | 41개 통과 |
 
 로컬 임시 복사본의 오류 경로에 쿼리를 넣어 검출 여부도 확인했습니다. 로그 검증이 실패를 보고했고, 바깥 리포트에는 쿼리 값을 포함하지 않았습니다. [로그 검증 테스트](../examples/rust/consumer/todos-diagnostics.test.ts)
+
+### TypeScript 6과 7 설치본 CI 결과
+
+`f70dba0`의 Windows·macOS·Linux CI 9개 잡에서 v0.1.3 후보를 tarball로 빌드해 임시 소비자 프로젝트에 설치했습니다. 각 잡에서 같은 설치본의 타입 선언과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 검사해 총 18회 통과했습니다. 실제 Rust 계약 테스트도 잡마다 41개가 통과했습니다. 패키지 빌드에는 TypeScript 6.0.3을 사용하고 TypeScript 7.0.2는 CI의 임시 소비자에 설치합니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/f70dba0a518c0e7c5818d6dc4980c62f735feb7b) · [전체 CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909239) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909190) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909063) |
+| macOS | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186908711) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909061) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909111) |
+| Linux | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909035) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909211) | [두 버전 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47980060250/job/147186909185) |
 
 ### inside-next GET /todos 소비자 검증
 

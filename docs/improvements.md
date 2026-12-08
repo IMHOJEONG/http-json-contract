@@ -97,7 +97,8 @@ macOS에서 같은 Node 버전과 실제 Rust 서버를 사용해 재현했습�
 | --- | --- |
 | `priority: 0` 추가 | 통과. Todo ID와 정렬 순서, 체크 상태와 토글 동작이 유지됨 |
 | `completed`를 `is_completed`로 변경 | 검출. 완료된 Todo의 체크 상태가 `true`에서 `undefined`로, 다음 토글 값이 `false`에서 `true`로 바뀌는 것을 단언 |
-| TypeScript 5.9.3 타입 검사 | 통과. 기존 Ky 파서, 계약 검사 코드, 설치한 후보의 타입 선언을 포함해 `--noEmit --strict`로 검사 |
+| TypeScript 5.9.3 타입 검사 | 통과. `inside-next`의 락파일 버전으로 기존 Ky 파서, 계약 검사 코드, 설치한 후보의 타입 선언을 `--noEmit --strict`로 검사 |
+| TypeScript 7.0.2 타입 검사 | 통과. 별도 임시 프로젝트에 TypeScript 7.0.2와 동일한 후보 tarball을 설치해 같은 범위와 옵션으로 검사 |
 
 Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통과했습니다. 이름 변경 테스트는 호환성 검사가 예상한 오류를 검출했을 때 통과합니다.
 

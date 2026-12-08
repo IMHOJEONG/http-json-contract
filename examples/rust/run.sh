@@ -45,7 +45,7 @@ schema_dependencies=(
 )
 if [[ -z "${CONTRACT_REGISTRY:-}" && -z "${CONTRACT_ARCHIVE:-}" ]]; then
   pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
-  pnpm --dir "$scratch/consumer" add --offline --ignore-scripts \
+  pnpm --dir "$scratch/consumer" add --prefer-offline --ignore-scripts \
     "$scratch/http-json-contract.tgz" "${schema_dependencies[@]}"
   if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
     pnpm --dir "$scratch/consumer" add --save-dev --save-exact --ignore-scripts \

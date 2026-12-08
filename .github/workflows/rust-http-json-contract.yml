@@ -48,4 +48,6 @@ jobs:
 
       - name: Verify installed types and test the real Rust servers
         shell: bash
+        env:
+          TYPESCRIPT_COMPAT_VERSION: '7.0.2'
         run: pnpm test:example

@@ -4,6 +4,7 @@ set -euo pipefail
 example_dir="$(cd "$(dirname "$0")" && pwd)"
 package_dir="$(cd "$example_dir/../.." && pwd)"
 scratch="$(mktemp -d)"
+scratch="$(cd "$scratch" && pwd -P)"
 baseline_pid=""
 candidate_pid=""
 
@@ -22,9 +23,63 @@ trap 'exit 143' TERM
 
 mkdir "$scratch/consumer"
 printf '{"private":true,"type":"module"}\n' > "$scratch/consumer/package.json"
-cp "$example_dir"/consumer/*.ts "$scratch/consumer/"
-pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
-pnpm --dir "$scratch/consumer" add --offline --ignore-scripts "$scratch/http-json-contract.tgz"
+package="http-json-contract"
+case "${CONTRACT_REGISTRY:-}" in
+  ""|npm) registry="https://registry.npmjs.org" ;;
+  github)
+    package="@imhojeong/http-json-contract"
+    registry="https://npm.pkg.github.com"
+    ;;
+  *) printf 'CONTRACT_REGISTRY must be npm or github\n' >&2; exit 1 ;;
+esac
+
+for source in "$example_dir"/consumer/*.ts; do
+  sed "s|from \"http-json-contract\";|from \"$package\";|" "$source" \
+    > "$scratch/consumer/${source##*/}"
+done
+
+manifest="$package_dir/package.json"
+schema_dependencies=(
+  "$(node -p '"zod@" + require(process.argv[1]).devDependencies.zod' "$manifest")"
+  "$(node -p '"valibot@" + require(process.argv[1]).devDependencies.valibot' "$manifest")"
+)
+if [[ -z "${CONTRACT_REGISTRY:-}" && -z "${CONTRACT_ARCHIVE:-}" ]]; then
+  pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
+  pnpm --dir "$scratch/consumer" add --offline --ignore-scripts \
+    "$scratch/http-json-contract.tgz" "${schema_dependencies[@]}"
+  if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
+    pnpm --dir "$scratch/consumer" add --save-dev --save-exact --ignore-scripts \
+      "typescript@$TYPESCRIPT_COMPAT_VERSION"
+  fi
+else
+  version="$(node -p 'require(process.argv[1]).version' "$manifest")"
+  config="$scratch/user.npmrc"
+  expected_registry="$registry"
+  release_dependencies=("${CONTRACT_ARCHIVE:-$package@$version}" "${schema_dependencies[@]}")
+  if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
+    release_dependencies+=("typescript@$TYPESCRIPT_COMPAT_VERSION")
+  fi
+  : > "$config"
+  if [[ -n "${CONTRACT_ARCHIVE:-}" ]]; then
+    expected_registry=""
+  elif [[ "$registry" == "https://npm.pkg.github.com" ]]; then
+    printf '%s\n' '@imhojeong:registry=https://npm.pkg.github.com' \
+      '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$config"
+  fi
+  npm --prefix "$scratch/consumer" install --userconfig "$config" \
+    --registry=https://registry.npmjs.org --save-exact --ignore-scripts --no-audit --no-fund \
+    "${release_dependencies[@]}"
+  unset NODE_AUTH_TOKEN
+  node --input-type=commonjs -e '
+    const assert = require("node:assert/strict");
+    const [lock, name, version, registry] = process.argv.slice(1);
+    const installed = require(lock).packages["node_modules/" + name];
+    assert.ok(installed, "Missing lockfile entry for " + name);
+    assert.equal(installed.version, version);
+    if (registry) assert.equal(new URL(installed.resolved).origin, registry);
+    console.log("Verified installation of " + name + "@" + version);
+  ' "$scratch/consumer/package-lock.json" "$package" "$version" "$expected_registry"
+fi
 
 printf 'Checking the installed declarations without DOM types on %s\n' "$(node --version)"
 typecheck_args=(
@@ -43,8 +98,6 @@ check_installed_types() {
 
 check_installed_types "$package_dir/node_modules/typescript/bin/tsc"
 if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
-  pnpm --dir "$scratch/consumer" add --save-dev --save-exact --ignore-scripts \
-    "typescript@$TYPESCRIPT_COMPAT_VERSION"
   check_installed_types "$scratch/consumer/node_modules/typescript/bin/tsc"
 fi
 

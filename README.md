@@ -35,6 +35,10 @@ const errorMessages = {
 
 JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 서버나 프록시가 `Content-Type`을 여러 번 보내면 `UNEXPECTED_CONTENT_TYPE`이 발생하므로 응답에 단일 값만 보내도록 수정합니다. 오류 메시지에는 서버 `origin`이 포함됩니다. 서버 주소와 독립적으로 오류를 분류하려면 `code`를 사용합니다. [실패 원인 분류](#실패-원인-분류)
 
+### v0.1.3에서 v0.1.4로 업그레이드
+
+v0.1.4 후보는 기존 파서 콜백과 `JsonContractErrorCode`의 오류 코드를 유지합니다. 스키마 연결과 실패 리포트는 원하는 테스트에 추가할 수 있습니다. [스키마 연결](#스키마로-응답-검사-v014)
+
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
 ### 1. Rust 서버 실행
@@ -102,6 +106,28 @@ RENAME_FIELD=1 node --test preferences.contract.test.mts
 - `createJsonContractClient({ baseUrl, timeoutMs })`에 경로나 인증 정보가 없는 HTTP(S) origin을 넘깁니다. 타임아웃의 기본값은 5초입니다.
 - `client.get(path, parse)`는 같은 origin의 경로와 동기 또는 비동기 파서를 받습니다. 경로에 쿼리 문자열을 붙일 수 있습니다.
 - HTTP 200과 `application/json` 또는 `application/*+json`을 확인한 뒤 응답 본문 원문을 파서에 전달합니다. 반환 타입은 파서에서 추론되며, 앱이 어떤 값에 의존하는지는 각 테스트에서 단언합니다.
+
+### 스키마로 응답 검사 (v0.1.4)
+
+`parseWithSchema(schema)`는 이미 사용 중인 Standard Schema 호환 스키마를 `get()`과 `request()`에 넘길 파서로 바꿉니다. Zod와 Valibot에서 비동기 검증을 사용할 수 있으며, 반환 타입은 스키마의 출력에서 추론됩니다. [Standard Schema 명세](https://standardschema.dev/) · [Rust 응답과 두 검증기 테스트](examples/rust/consumer/schema.test.ts)
+
+```ts
+import { createJsonContractClient, formatContractFailure, parseWithSchema } from "http-json-contract";
+import { z } from "zod";
+
+const api = createJsonContractClient({ baseUrl: "http://127.0.0.1:49152" });
+const parse = parseWithSchema(z.object({
+  todos: z.array(z.object({ id: z.number(), completed: z.boolean() })),
+}));
+
+try {
+  await api.get("/todos/schema/string-completed", parse);
+} catch (error) {
+  throw new Error(JSON.stringify(formatContractFailure("GET /todos 완료 상태", error)));
+}
+```
+
+예제 스키마에서 `priority`가 추가된 응답은 통과합니다. 두 번째 항목의 `completed`가 누락되거나 문자열 `"false"`로 오면 리포트의 코드가 `PARSER_ERROR`이고 `fieldPaths`에 `todos[1].completed`가 들어갑니다. 리포트는 테스트 이름, 요청 경로와 서버, 상태 코드, 스키마 경로를 담습니다. 원본 본문과 헤더, 쿼리 값, 파서 예외의 메시지는 리포트에 복사하지 않습니다. 테스트 이름과 동적 필드명에는 공개 가능한 값을 사용합니다.
 
 ### 요청 API (v0.1.2)
 
@@ -262,6 +288,12 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 
 필드 추가와 이름 변경도 비교합니다. v2에서 `?rename_field=true`로 필드 이름을 바꾸면 기존 파서가 수신 거부 값 `false` 대신 기본값 `true`를 반환하고, 테스트는 이 차이를 검출합니다.
 
+v0.1.4의 `runContractMatrix({ servers, consumers, check })`는 서버 두 개와 소비자 두 개를 조합합니다. 각 항목은 `{ name, value }`이며, `check`에서 기존 파서와 앱 동작 단언을 실행합니다. 네 결과는 서버 순서와 소비자 순서대로 반환됩니다. 실패한 조합에는 원본 오류와 `ok: false`가 남으므로, 테스트에서 배포에 필요한 조합이 모두 성공했는지 판단할 수 있습니다. [배포 조합 헬퍼 예제](examples/rust/consumer/version-compatibility.test.ts)
+
+#### PATCH에서 필드 누락과 null 구분
+
+Rust 예제의 `PATCH /documents/42`는 `summary`를 생략하면 원래 값 `"Intro"`를 유지하고, `summary: null`을 보내면 요약을 비웁니다. 소비자 테스트는 같은 엔드포인트와 파서로 두 요청의 결과를 각각 확인합니다. [PATCH 계약 테스트](examples/rust/consumer/document-patch.test.ts)
+
 ## GitHub Actions에서 실행
 
 [워크플로 전체 설정](.github/workflows/rust-http-json-contract.yml)은 PR, `main` 푸시, 수동 실행에서 작동합니다. 운영체제와 Node.js의 각 조합에서 Rust 1.96.0으로 아래 명령을 실행합니다.
@@ -278,6 +310,10 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 ```
 
 [`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. CI는 같은 설치본과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 각각 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 저장소 루트에서 `TYPESCRIPT_COMPAT_VERSION=7.0.2 pnpm test:example`로 같은 검사를 실행할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+### 두 레지스트리의 게시본 확인
+
+두 레지스트리에 같은 버전이 게시되면 GitHub Actions의 **Verify published packages**를 실행합니다. 릴리스 소스가 있는 브랜치 또는 태그를 지정하고 `package.json`과 같은 버전을 입력합니다. 각 잡은 별도 프로젝트를 만들고 공개 npm 패키지 또는 GitHub Packages의 스코프 패키지를 정확한 버전으로 설치합니다. npm 잠금 파일에서 버전과 레지스트리를 확인한 뒤 위와 같은 타입 검사와 Rust 계약 테스트를 실행합니다. [게시본 검증 워크플로](.github/workflows/verify-published-packages.yml)
 
 ### 같은 경로의 실패를 테스트 이름으로 구분
 

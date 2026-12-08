@@ -49,6 +49,30 @@ async fn delete_document() -> impl IntoResponse {
 }
 
 #[derive(Deserialize)]
+struct DocumentPatch {
+    #[serde(default, deserialize_with = "present_summary")]
+    summary: Option<Option<String>>,
+}
+
+fn present_summary<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+#[derive(Serialize)]
+struct DocumentPatchResult {
+    summary: Option<String>,
+}
+
+async fn patch_document(Json(patch): Json<DocumentPatch>) -> Json<DocumentPatchResult> {
+    Json(DocumentPatchResult {
+        summary: patch.summary.unwrap_or_else(|| Some("Intro".to_owned())),
+    })
+}
+
+#[derive(Deserialize)]
 struct PreferencesQuery {
     rename_field: Option<bool>,
 }
@@ -126,6 +150,57 @@ async fn unavailable_todos(Query(query): Query<TodosQuery>) -> StatusCode {
     }
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Completion {
+    Boolean(bool),
+    Text(&'static str),
+}
+
+#[derive(Serialize)]
+struct SchemaTodo {
+    id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completed: Option<Completion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_completed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<u8>,
+}
+
+#[derive(Serialize)]
+struct SchemaTodos {
+    todos: [SchemaTodo; 2],
+}
+
+async fn schema_todos(Path(example): Path<String>) -> Response {
+    let (completed, is_completed, priority) = match example.as_str() {
+        "baseline" => (Some(Completion::Boolean(false)), None, None),
+        "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
+        "renamed" => (None, Some(false), None),
+        "string-completed" => (Some(Completion::Text("false")), None, None),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    Json(SchemaTodos {
+        todos: [
+            SchemaTodo {
+                id: 1,
+                completed: Some(Completion::Boolean(true)),
+                is_completed: None,
+                priority,
+            },
+            SchemaTodo {
+                id: 2,
+                completed,
+                is_completed,
+                priority,
+            },
+        ],
+    })
+    .into_response()
+}
+
 async fn content_type_response(Path(example): Path<String>) -> Response {
     let values: &[&str] = match example.as_str() {
         "mixed" => &["application/json; charset=utf-8", "text/plain"],
@@ -199,12 +274,16 @@ async fn main() -> std::io::Result<()> {
     };
     let app = Router::new()
         .route("/documents", get(documents))
-        .route("/documents/42", delete(delete_document))
+        .route(
+            "/documents/42",
+            delete(delete_document).patch(patch_document),
+        )
         .route("/preferences", preferences_route.post(create_preferences))
         .route("/v1/preferences", get(preferences))
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
         .route("/todos", get(unavailable_todos))
+        .route("/todos/schema/{example}", get(schema_todos))
         .route("/content-type/{example}", get(content_type_response))
         .route(
             "/vendor-json",

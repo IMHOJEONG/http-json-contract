@@ -1,3 +1,8 @@
+import { SchemaValidationError } from "./schema.js";
+
+export { runContractMatrix, type ContractMatrixResult } from "./matrix.js";
+export { parseWithSchema, type JsonContractSchema } from "./schema.js";
+
 export interface JsonContractOptions {
   baseUrl: string | URL;
   timeoutMs?: number;
@@ -90,6 +95,34 @@ export class JsonContractError extends Error {
     this.status = details.status;
     this.contentType = details.contentType;
   }
+}
+
+export type JsonContractFailure =
+  | { readonly testName: string; readonly code: "UNKNOWN_ERROR" }
+  | {
+    readonly testName: string;
+    readonly code: JsonContractErrorCode;
+    readonly method: string;
+    readonly path: string;
+    readonly origin: string | undefined;
+    readonly expectedStatus: number;
+    readonly status: number | undefined;
+    readonly fieldPaths?: readonly string[];
+  };
+
+/** Return selected fields for reports without copying error messages or causes. */
+export function formatContractFailure(testName: string, error: unknown): JsonContractFailure {
+  if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
+  return {
+    testName,
+    code: error.code,
+    method: error.method,
+    path: error.path.split(/[?#]/, 1)[0] ?? "",
+    origin: error.origin,
+    expectedStatus: error.expectedStatus,
+    status: error.status,
+    ...(error.cause instanceof SchemaValidationError ? { fieldPaths: error.cause.paths } : {}),
+  };
 }
 
 function isJsonContentType(contentType: string | null): boolean {

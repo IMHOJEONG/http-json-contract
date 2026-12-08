@@ -39,6 +39,14 @@ async fn assets(Path(path): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/src/index.js"),
         ),
+        "src/matrix.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/src/matrix.js"),
+        ),
+        "src/schema.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/src/schema.js"),
+        ),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
 

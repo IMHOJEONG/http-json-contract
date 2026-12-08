@@ -134,6 +134,24 @@ Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통�
 | npm | `http-json-contract@0.1.3` | macOS arm64, Node 24.22.1에서 41개 통과, 실패 0개. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.3) |
 | GitHub Packages | `@imhojeong/http-json-contract@0.1.3` | GitHub Actions의 Ubuntu, Node 24.22.1에서 41개 통과, 실패 0개. [게시 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47992846126) · [설치·테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47993111299) |
 
+## v0.1.4 후보
+
+| 개선 | 검증 결과 |
+| --- | --- |
+| 선택형 스키마 연결과 필드 경로 | Zod와 Valibot에서 Rust의 필드 추가는 통과했습니다. 이름 변경과 불리언의 문자열 변경은 `PARSER_ERROR`와 `todos[1].completed`로 검출했습니다. 검증 실패 리포트에는 원본 파서 메시지, 본문, 인증 헤더, 쿼리 값을 복사하지 않습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts) |
+| 구·신 버전 조합 | 한 검사 함수로 Rust v1·v2와 TypeScript v1·v2의 네 조합을 실행했습니다. 기존 지원 조합 세 개가 통과하고 Rust v1에서 필수 `theme`을 읽는 새 소비자만 실패했습니다. [조합 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
+| PATCH의 누락과 null | 실제 Rust 서버에서 `summary` 누락은 기존 값을 유지했고, `summary: null`은 값을 지웠습니다. [PATCH 테스트](../examples/rust/consumer/document-patch.test.ts) |
+| 게시본 확인 자동화 | 두 레지스트리의 정확한 버전을 별도 프로젝트에 설치하는 읽기 전용 워크플로를 추가했습니다. 같은 실행 스크립트로 두 후보 tarball을 각각 `npm install`해 검증했습니다. [게시본 검증 워크플로](../.github/workflows/verify-published-packages.yml) |
+
+macOS arm64, Node 24.22.1에서 npm용과 GitHub Packages용 후보 tarball 각각 TypeScript 6.0.3·7.0.2의 DOM 없는 타입 검사와 실제 Rust 계약 테스트 52개를 통과했습니다. macOS의 Node 26.8.1에서도 npm용 후보의 52개 계약 테스트와 두 타입 검사가 통과했습니다.
+
+`inside-next` PR #5의 `60babbf`를 임시 체크아웃하고 v0.1.4 후보를 설치했습니다. PostgreSQL 17.6과 Rust 1.96.0으로 실행한 `GET /todos`에서 기존 Ky 동작 검사와 추가 스키마 검사 6개가 모두 통과했습니다. 필드 추가는 통과했고, 이름 변경은 `[0].completed`와 `[1].completed`, 문자열 변경은 `[1].completed`를 보고했습니다. TypeScript 5.9.3과 7.0.2도 통과했습니다. [기존 소비자 검증 기준 커밋](https://github.com/IMHOJEONG/inside-next/commit/60babbfbe6f9d555500d9ce7480125b21cb57bc4)
+
+### 다음 확인
+
+- [ ] GitHub Actions에서 Windows·macOS·Linux의 기존 Node 9개 조합을 확인합니다.
+- [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

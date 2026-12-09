@@ -227,6 +227,12 @@ macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packag
 | macOS | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524239) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524165) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240523808) |
 | Linux | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524285) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524176) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524275) |
 
+### PR #3 게시 전 패키지 확인
+
+검증 기준 커밋 `7b65690`에서 Windows·macOS·Linux 및 Node 22.18.0·24.22.1·26.8.1의 CI 9개 조합이 통과했습니다. 각 조합에서 TypeScript 6.0.3·7.0.2와 실제 Rust 계약 테스트 63개를, Ubuntu Node 24.22.1에서는 레지스트리 조회 테스트 6개도 확인했습니다. [검증 기준 커밋의 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48289574594) · [레지스트리 조회 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48289574594/job/148253170535)
+
+같은 커밋의 소스를 임시 디렉터리에서 빌드해 npm용과 GitHub Packages용 tarball을 각각 만들었습니다. 두 아카이브에는 공개 ESM 진입점과 타입 선언, README, MIT 라이선스 등 예상한 파일 9개가 들어 있습니다. 두 패키지의 실행 코드와 타입 선언은 동일하고 런타임 의존성이 없습니다. Node 24.22.1의 별도 프로젝트에 각각 설치한 뒤 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 각각 통과했습니다.
+
 ### 다음 확인
 
 - [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.

@@ -215,6 +215,18 @@ macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packag
 
 공개 npm의 v0.1.3으로 실제 조회와 설치 경로도 확인했습니다. TypeScript 6.0.3·7.0.2와 Rust 계약 테스트 41개가 통과했습니다. [조회 테스트](../scripts/wait-for-published-version.test.mjs)
 
+#### 레지스트리 재시도와 교차 플랫폼 CI
+
+`debf031`의 Ubuntu Node 24.22.1 잡에서 모의 레지스트리에 실제 npm CLI를 연결한 테스트 6개가 통과했습니다. 첫 `404` 후 성공, 이전 스코프 버전에서 정확한 버전으로 전환, 반복 `404`의 제한 시간 종료, `401`·`403`·`500`의 즉시 실패를 확인했습니다. [레지스트리 테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524176)
+
+같은 커밋의 Windows·macOS·Linux 9개 잡은 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사 총 18회와 실제 Rust 계약 테스트 잡당 63개를 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/debf0315976dc790f9efb2fcf514297e8290f2ad) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524158) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524060) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524089) |
+| macOS | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524239) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524165) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240523808) |
+| Linux | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524285) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524176) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524275) |
+
 ### 다음 확인
 
 - [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.

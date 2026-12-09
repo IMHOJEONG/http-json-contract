@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, JsonContractError } from "http-json-contract";
+import { createJsonContractClient, JsonContractError, runContractMatrix } from "http-json-contract";
 import { parsePreferences, parsePreferencesV2 } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -53,6 +53,33 @@ test("Rust v1 with TypeScript v2 fails because theme is required", async () => {
 test("Rust v2 with TypeScript v2 reads the required theme", async () => {
   const result = await candidateApi.get("/preferences", parsePreferencesV2);
   assert.deepEqual(result, { ...expectedPreferences, theme: "system" });
+});
+
+test("runs all four deployment combinations and keeps the failed pair", async () => {
+  const results = await runContractMatrix({
+    servers: [
+      { name: "Rust v1", value: baselineApi },
+      { name: "Rust v2", value: candidateApi },
+    ],
+    consumers: [
+      { name: "TypeScript v1", value: parsePreferences },
+      { name: "TypeScript v2", value: parsePreferencesV2 },
+    ],
+    async check({ server, consumer }) {
+      assert.equal((await server.value.get("/preferences", consumer.value)).locale, "ko-KR");
+    },
+  });
+  assert.deepEqual(results.map(({ server, consumer, ok }) => [server, consumer, ok]), [
+    ["Rust v1", "TypeScript v1", true],
+    ["Rust v1", "TypeScript v2", false],
+    ["Rust v2", "TypeScript v1", true],
+    ["Rust v2", "TypeScript v2", true],
+  ]);
+  const failed = results[1];
+  assert.ok(failed && !failed.ok);
+  assert.ok(failed.error instanceof JsonContractError);
+  assert.equal(failed.error.code, "PARSER_ERROR");
+  assert.equal(failed.error.origin, new URL(baseUrl).origin);
 });
 
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {

@@ -46,6 +46,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Verify registry lookup retries against a local fixture
+        if: matrix.os == 'ubuntu-latest' && matrix.node.version-file
+        run: node --test scripts/wait-for-published-version.test.mjs
+
       - name: Verify installed types and test the real Rust servers
         shell: bash
         env:

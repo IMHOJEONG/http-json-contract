@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createJsonContractClient,
+  formatContractFailure,
   JsonContractError,
   type JsonContractRequestClient,
 } from "http-json-contract";
@@ -94,6 +95,30 @@ for (const [scenario, contentType] of Object.entries(duplicateContentTypes)) {
   });
 }
 
+for (const [scenario, contentType] of Object.entries({
+  "missing-value": "application/json; charset",
+  "empty-value": "application/json; charset=",
+  "after-value": 'application/json; profile="a,b" trailing',
+})) {
+  test("rejects malformed Content-Type parameters: " + scenario, async () => {
+    const path = "/content-type/" + scenario;
+    let parsed = false;
+    await assert.rejects(
+      api.get(path, (body) => {
+        parsed = true;
+        return JSON.parse(body);
+      }),
+      { code: "UNEXPECTED_CONTENT_TYPE", path, status: 200, contentType },
+    );
+    assert.equal(parsed, false);
+  });
+}
+
+test("accepts RFC 9110 parameters, including quoted delimiters and an empty segment", async () => {
+  const result = await api.get("/content-type/parameters", JSON.parse);
+  assert.deepEqual(result, { code: "content_type_example" });
+});
+
 test("accepts a comma inside a quoted Content-Type parameter", async () => {
   const result = await api.get("/content-type/quoted", JSON.parse);
   assert.deepEqual(result, { code: "content_type_example" });
@@ -147,6 +172,71 @@ test("preserves the cause from an asynchronous consumer parser", async () => {
       return true;
     },
   );
+});
+
+test("reports a parser timeout separately from transport timeouts", { timeout: 3_000 }, async () => {
+  const client = createJsonContractClient({ baseUrl, parserTimeoutMs: 25 });
+  let rejectParser: ((reason: Error) => void) | undefined;
+  const path = "/preferences";
+  await assert.rejects(
+    client.get(path, () => new Promise((_resolve, reject) => {
+      rejectParser = reject;
+    })),
+    (error) => {
+      assert.ok(error instanceof JsonContractError);
+      assert.equal(error.phase, "parser");
+      assert.deepEqual(formatContractFailure("GET /preferences", error), {
+        testName: "GET /preferences",
+        code: "TIMEOUT",
+        phase: "parser",
+        method: "GET",
+        origin: new URL(baseUrl).origin,
+        path,
+        status: 200,
+        expectedStatus: 200,
+      });
+      return true;
+    },
+  );
+  assert.ok(rejectParser, "the parser started");
+  rejectParser(new Error("late parser failure"));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});
+
+test("returns parser results and preserves parser errors before the deadline", async () => {
+  const client = createJsonContractClient({ baseUrl, parserTimeoutMs: 1_000 });
+  assert.deepEqual(
+    await client.get("/preferences", async (body) => parsePreferences(body)),
+    await api.get("/preferences", parsePreferences),
+  );
+
+  const cause = new Error("parser rejected before timing out");
+  await assert.rejects(client.get("/preferences", () => {
+    throw cause;
+  }), { code: "PARSER_ERROR", cause });
+});
+
+test("an enabled parser deadline still reports a stalled request as a transport timeout", async () => {
+  const client = createJsonContractClient({ baseUrl, timeoutMs: 100, parserTimeoutMs: 15 });
+  let parsed = false;
+  await assert.rejects(client.get("/slow", () => {
+    parsed = true;
+  }), (error) => {
+    assert.ok(error instanceof JsonContractError);
+    assert.equal(error.code, "TIMEOUT");
+    assert.equal(error.phase, undefined);
+    return true;
+  });
+  assert.equal(parsed, false);
+});
+
+test("rejects invalid parserTimeoutMs values at client creation", () => {
+  for (const parserTimeoutMs of [0, -1, 1.5, Infinity, NaN, 2_147_483_648]) {
+    assert.throws(() => createJsonContractClient({ baseUrl, parserTimeoutMs }), {
+      name: "RangeError",
+      message: /parserTimeoutMs/,
+    });
+  }
 });
 
 test("reports JSON serialization errors before sending the request", async () => {

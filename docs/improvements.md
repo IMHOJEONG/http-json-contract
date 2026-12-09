@@ -134,6 +134,109 @@ Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통�
 | npm | `http-json-contract@0.1.3` | macOS arm64, Node 24.22.1에서 41개 통과, 실패 0개. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.3) |
 | GitHub Packages | `@imhojeong/http-json-contract@0.1.3` | GitHub Actions의 Ubuntu, Node 24.22.1에서 41개 통과, 실패 0개. [게시 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47992846126) · [설치·테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47993111299) |
 
+## v0.1.4 후보
+
+| 개선 | 검증 결과 |
+| --- | --- |
+| 선택형 스키마 연결과 필드 경로 | Zod와 Valibot에서 Rust의 필드 추가는 통과했습니다. 이름 변경과 불리언의 문자열 변경은 `PARSER_ERROR`와 `todos[1].completed`로 검출했습니다. 검증 실패 리포트에는 원본 파서 메시지, 본문, 인증 헤더, 쿼리 값을 복사하지 않습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts) |
+| 구·신 버전 조합 | 한 검사 함수로 Rust v1·v2와 TypeScript v1·v2의 네 조합을 실행했습니다. 기존 지원 조합 세 개가 통과하고 Rust v1에서 필수 `theme`을 읽는 새 소비자만 실패했습니다. [조합 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
+| PATCH의 누락과 null | 실제 Rust 서버에서 `summary` 누락은 기존 값을 유지했고, `summary: null`은 값을 지웠습니다. [PATCH 테스트](../examples/rust/consumer/document-patch.test.ts) |
+| 게시본 확인 자동화 | 두 레지스트리의 정확한 버전을 별도 프로젝트에 설치하는 읽기 전용 워크플로를 추가했습니다. 같은 실행 스크립트로 두 후보 tarball을 각각 `npm install`해 검증했습니다. [게시본 검증 워크플로](../.github/workflows/verify-published-packages.yml) |
+
+macOS arm64, Node 24.22.1에서 npm용과 GitHub Packages용 후보 tarball 각각 TypeScript 6.0.3·7.0.2의 DOM 없는 타입 검사와 실제 Rust 계약 테스트 52개를 통과했습니다. macOS의 Node 26.8.1에서도 npm용 후보의 52개 계약 테스트와 두 타입 검사가 통과했습니다.
+
+`inside-next` PR #5의 `60babbf`를 임시 체크아웃하고 v0.1.4 후보를 설치했습니다. PostgreSQL 17.6과 Rust 1.96.0으로 실행한 `GET /todos`에서 기존 Ky 동작 검사와 추가 스키마 검사 6개가 모두 통과했습니다. 필드 추가는 통과했고, 이름 변경은 `[0].completed`와 `[1].completed`, 문자열 변경은 `[1].completed`를 보고했습니다. TypeScript 5.9.3과 7.0.2도 통과했습니다. [기존 소비자 검증 기준 커밋](https://github.com/IMHOJEONG/inside-next/commit/60babbfbe6f9d555500d9ce7480125b21cb57bc4)
+
+### v0.1.4 교차 플랫폼 CI 결과
+
+첫 커밋 `703d318`의 Windows 세 잡은 Rust 테스트 전에 `ERR_PNPM_NO_OFFLINE_TARBALL`로 실패했습니다. 워크스페이스와 임시 npm 소비자 프로젝트가 다른 드라이브에 있어 pnpm 저장소가 달랐습니다. `e66cb43`에서 임시 프로젝트 설치를 `--prefer-offline`으로 바꿔 캐시에 없으면 고정 버전을 받을 수 있게 했습니다. 별도 빈 pnpm 저장소에서도 이 설치를 검증했습니다. [첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016186408) · [Windows 실패 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016186408/job/147305693294) · [수정 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/e66cb437824848d5d998596f4c36ed6f11fb03f4)
+
+수정 커밋의 9개 잡에서 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사에 총 18회 통과했고, 실제 Rust 계약 테스트도 각 잡에서 52개 통과했습니다. 각 로그에서 스키마 검증, 구·신 버전 조합, PATCH의 누락과 `null` 검사를 확인했습니다. [수정 후 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940071) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939952) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939964) |
+| macOS | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939658) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940033) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939914) |
+| Linux | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940025) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306939977) | [52개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48016568554/job/147306940066) |
+
+같은 게시본 검증 스크립트로 공개 npm에서 `http-json-contract@0.1.3`을 다시 설치했습니다. 레지스트리와 버전을 확인했고, v0.1.3의 Rust 계약 테스트 41개와 두 TypeScript 타입 검사가 통과했습니다.
+
+### 실패 로그와 필수 배포 조합
+
+별도 `node --test` 프로세스에서 실제 Rust 응답의 스키마 오류와 파서 오류를 발생시켰습니다. 로그에는 두 테스트 이름, `PARSER_ERROR`, 서버, 스키마 오류의 `todos[1].completed`가 표시됐습니다. 합성 본문, 인증 헤더 값, 쿼리 값은 출력되지 않았습니다. [실패 예제](../examples/rust/consumer/schema-failure-example.ts) · [로그 검증](../examples/rust/consumer/ci-examples.test.ts)
+
+서버 선배포에 필요한 조합만 검사하면 종료 코드 `0`이었습니다. 서버 단독 롤백을 필수로 지정하면 Rust v1과 TypeScript v2에서 `PARSER_ERROR`가 발생하고 종료 코드 `1`을 반환했습니다. [배포 정책 예제](../examples/rust/consumer/deployment-policy-example.ts)
+
+macOS arm64의 Node 24.22.1에서 두 TypeScript 버전과 실제 Rust 계약 테스트 54개가 통과했습니다. 별도 임시 복사본에서 원본 예외를 출력하거나 필수 조합 실패를 성공으로 처리하도록 바꾸면, 두 회귀 테스트가 각각 실패하는 것도 확인했습니다.
+
+### Content-Type, 실패 단계, 파서 대기 제한
+
+| 개선 | 검증 결과 |
+| --- | --- |
+| `Content-Type` 매개변수 문법 | 값이 빠진 `charset`, 빈 할당 `charset=`, 따옴표가 닫힌 뒤의 잘못된 문자를 `UNEXPECTED_CONTENT_TYPE`으로 검출했습니다. 유효한 여러 매개변수, 빈 매개변수 구간, 따옴표 안 쉼표·세미콜론과 이스케이프된 따옴표는 통과했습니다. [HTTP 매개변수 규칙](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.6) |
+| JSON 문법과 스키마 단계 | 깨진 JSON은 검증기 호출 전에 `PARSER_ERROR`와 `phase: "json"`으로 보고했습니다. 유효한 JSON에서 필드 계약이 깨지면 같은 코드와 `phase: "schema"`, 실패 경로를 보고했습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts) |
+| 선택형 파서 대기 제한 | `parserTimeoutMs`를 넘으면 `TIMEOUT`과 `phase: "parser"`로 보고합니다. 먼저 끝난 파서 결과와 파서 오류, 네트워크 타임아웃의 구분, 타임아웃 뒤의 파서 거부를 확인했습니다. [요청 테스트](../examples/rust/consumer/request.test.ts) |
+
+macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packages용 tarball 설치본이 모두 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 통과했습니다. 첫 Node 24.22.1 실행에서 기존 강제 GC 타임아웃 테스트가 560.654초에 실패했습니다. 지연 원인은 확인하지 못했습니다. 두 tarball의 재실행에서는 GC 24회 후 1.001초에 각각 타임아웃을 반환했습니다.
+
+### 추가 개선의 교차 플랫폼 CI 결과
+
+`8b97f21`의 Windows·macOS·Linux 9개 조합에서 같은 후보 설치본을 TypeScript 6.0.3과 7.0.2로 검사해 총 18회 통과했습니다. 잡마다 실제 Rust 계약 테스트 63개가 통과했습니다. 실패 로그, 필수 배포 조합, 잘못된 `Content-Type` 매개변수, JSON과 스키마 단계 구분, 파서 대기 제한을 각 잡에서 확인했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/8b97f2110e0ecf914f00de49e2faa3398d05cbda) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/attempts/2)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551445247) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359118) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359865) |
+| macOS | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551356654) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551356683) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359245) |
+| Linux | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551357157) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551358688) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551358960) |
+
+첫 실행에서 macOS Node 22.18.0·24.22.1 잡 두 개가 10분 넘게 러너 배정을 기다렸습니다. 이미 통과한 7개 잡의 결과를 유지하고 대기 중인 두 잡을 취소해 같은 커밋에서 재실행했습니다. 재실행한 두 잡 모두 통과했습니다. 강제 GC 후 응답 본문 타임아웃은 9개 조합 모두 1.000~1.012초였습니다. [첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/attempts/1)
+
+### 최종 후보의 inside-next 업그레이드 검증
+
+`inside-next`의 `60babbf`를 임시 체크아웃했습니다. npm에 게시된 v0.1.3과 정확한 커밋 `8b97f21`에서 빌드한 v0.1.4 tarball을 별도 소비자 프로젝트에 설치했습니다. Node 24.22.1과 PostgreSQL 17.6에서 기존 Ky 파서로 같은 `GET /todos` 계약을 실행했습니다. [소비자 기준 커밋](https://github.com/IMHOJEONG/inside-next/commit/60babbfbe6f9d555500d9ce7480125b21cb57bc4) · [패키지 기준 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/8b97f2110e0ecf914f00de49e2faa3398d05cbda)
+
+| 설치본 | TypeScript 5.9.3·7.0.2 | Rust 직접 요청 | 인증된 Rust API Gateway 경유 |
+| --- | --- | --- | --- |
+| 공개 npm v0.1.3 | 두 버전 통과 | 3개 통과 | 3개 통과 |
+| 최종 v0.1.4 후보 | 두 버전 통과 | 3개 통과 | 3개 통과 |
+
+각 요청 경로에서 `priority` 추가는 통과했고, `completed → is_completed`와 `false → "false"`는 기존 체크박스·토글 동작을 깨뜨리는 변경으로 검출됐습니다. 기준 응답과 세 변경 응답 모두 직접 요청과 게이트웨이의 JSON 본문이 동일했고, 각각 단일 `Content-Type: application/json`을 반환했습니다. 게이트웨이는 임시 복사본에서 로컬 포트와 테스트용 인증으로 실행했습니다. 게이트웨이 의존성 잠금 파일은 임시 빌드에서 생성했습니다.
+
+### 게시 검증의 레지스트리 반영 지연 재현
+
+초기 스크립트는 모의 레지스트리에서 첫 `E404`를 받은 뒤 종료했습니다. 게시본 설치 전 정확한 버전을 조회하도록 바꾸고, `E404`에만 최대 2분 동안 5초 간격의 재시도를 추가했습니다. 각 조회는 캐시를 재검증하며 npm 자체 조회 재시도를 끕니다. [게시본 설치 스크립트](../examples/rust/run.sh) · [버전 조회 스크립트](../scripts/wait-for-published-version.mjs)
+
+| 로컬 레지스트리 응답 | Node 24.22.1·26.8.1의 실제 npm CLI 결과 |
+| --- | --- |
+| 첫 `404` 뒤 정확한 버전 표시 | 두 번째 조회 성공 |
+| 스코프 패키지에서 이전 버전만 표시된 뒤 정확한 버전 표시 | 두 번째 조회 성공 |
+| 정확한 버전에서 계속 `404` | 재시도 후 테스트의 3.2초 제한에 종료 |
+| `401`, `403`, `500` | 각 상태에서 한 번만 조회하고 즉시 실패 |
+
+공개 npm의 v0.1.3으로 실제 조회와 설치 경로도 확인했습니다. TypeScript 6.0.3·7.0.2와 Rust 계약 테스트 41개가 통과했습니다. [조회 테스트](../scripts/wait-for-published-version.test.mjs)
+
+#### 레지스트리 재시도와 교차 플랫폼 CI
+
+`debf031`의 Ubuntu Node 24.22.1 잡에서 모의 레지스트리에 실제 npm CLI를 연결한 테스트 6개가 통과했습니다. 첫 `404` 후 성공, 이전 스코프 버전에서 정확한 버전으로 전환, 반복 `404`의 제한 시간 종료, `401`·`403`·`500`의 즉시 실패를 확인했습니다. [레지스트리 테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524176)
+
+같은 커밋의 Windows·macOS·Linux 9개 잡은 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사 총 18회와 실제 Rust 계약 테스트 잡당 63개를 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/debf0315976dc790f9efb2fcf514297e8290f2ad) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524158) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524060) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524089) |
+| macOS | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524239) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524165) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240523808) |
+| Linux | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524285) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524176) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48285945599/job/148240524275) |
+
+### PR #3 게시 전 패키지 확인
+
+검증 기준 커밋 `7b65690`에서 Windows·macOS·Linux 및 Node 22.18.0·24.22.1·26.8.1의 CI 9개 조합이 통과했습니다. 각 조합에서 TypeScript 6.0.3·7.0.2와 실제 Rust 계약 테스트 63개를, Ubuntu Node 24.22.1에서는 레지스트리 조회 테스트 6개도 확인했습니다. [검증 기준 커밋의 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48289574594) · [레지스트리 조회 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48289574594/job/148253170535)
+
+같은 커밋의 소스를 임시 디렉터리에서 빌드해 npm용과 GitHub Packages용 tarball을 각각 만들었습니다. 두 아카이브에는 공개 ESM 진입점과 타입 선언, README, MIT 라이선스 등 예상한 파일 9개가 들어 있습니다. 두 패키지의 실행 코드와 타입 선언은 동일하고 런타임 의존성이 없습니다. Node 24.22.1의 별도 프로젝트에 각각 설치한 뒤 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 각각 통과했습니다.
+
+### 다음 확인
+
+- [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

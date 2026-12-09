@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const script = fileURLToPath(new URL("./wait-for-published-version.mjs", import.meta.url));
+const version = "0.1.4";
+
+async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {}) {
+  const scratch = await mkdtemp(join(tmpdir(), "contract-registry-"));
+  const requests = [];
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    const expected = path === "/" + name;
+    const reply = replies[Math.min(requests.length, replies.length - 1)];
+    requests.push(path);
+    const status = expected ? reply.status : 404;
+    if (status === 401) response.setHeader("WWW-Authenticate", 'Basic realm="local fixture"');
+    response.writeHead(status, { "content-type": "application/json" });
+    const servedVersion = reply.version ?? version;
+    response.end(JSON.stringify(status === 200 ? {
+      name,
+      "dist-tags": { latest: servedVersion },
+      versions: { [servedVersion]: { name, version: servedVersion } },
+    } : { error: "registry fixture" }));
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const registry = "http://127.0.0.1:" + server.address().port;
+    const npmrc = join(scratch, "user.npmrc");
+    await writeFile(npmrc, name.startsWith("@") ? "@imhojeong:registry=" + registry + "\n" : "");
+
+    const result = await exec(process.execPath, [script, name, version, registry, npmrc, String(wait), "200"], {
+      cwd: scratch,
+      env: { ...process.env, npm_config_cache: join(scratch, "cache"), NO_PROXY: "127.0.0.1" },
+      timeout: 10_000,
+    }).then(
+      ({ stdout, stderr }) => ({ status: 0, output: stdout + stderr }),
+      ({ code, stdout, stderr }) => ({ status: code, output: stdout + stderr }),
+    );
+    assert.ok(requests.every((path) => path === "/" + name),
+      JSON.stringify({ requests, output: result.output }));
+    return { ...result, requests: requests.length };
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+test("retries a 404 until the exact version is visible", async () => {
+  const result = await lookup([{ status: 404 }, { status: 200 }]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.requests, 2);
+  assert.match(result.output, /Found published http-json-contract@0\.1\.4/);
+});
+
+test("keeps waiting when a scoped package only has the previous version", async () => {
+  const result = await lookup([{ status: 200, version: "0.1.3" }, { status: 200 }], {
+    name: "@imhojeong/http-json-contract",
+  });
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.requests, 2);
+  assert.match(result.output, /Found published @imhojeong\/http-json-contract@0\.1\.4/);
+});
+
+test("stops at the deadline when the exact version stays unavailable", async () => {
+  const result = await lookup([{ status: 404 }], { wait: 3_200 });
+  assert.equal(result.status, 1, result.output);
+  assert.ok(result.requests > 1);
+  assert.match(result.output, /Timed out waiting.*after 3200 ms \(E404\)/);
+});
+
+for (const status of [401, 403, 500]) {
+  test("stops after one request on HTTP " + status, async () => {
+    const result = await lookup([{ status }]);
+    assert.equal(result.status, 1, result.output);
+    assert.equal(result.requests, 1);
+    assert.match(result.output, new RegExp("\\(E" + status + "\\)"));
+  });
+}

@@ -179,9 +179,20 @@ macOS arm64의 Node 24.22.1에서 두 TypeScript 버전과 실제 Rust 계약 �
 
 macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packages용 tarball 설치본이 모두 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 통과했습니다. 첫 Node 24.22.1 실행에서 기존 강제 GC 타임아웃 테스트가 560.654초에 실패했습니다. 지연 원인은 확인하지 못했습니다. 두 tarball의 재실행에서는 GC 24회 후 1.001초에 각각 타임아웃을 반환했습니다.
 
+### 추가 개선의 교차 플랫폼 CI 결과
+
+`8b97f21`의 Windows·macOS·Linux 9개 조합에서 같은 후보 설치본을 TypeScript 6.0.3과 7.0.2로 검사해 총 18회 통과했습니다. 잡마다 실제 Rust 계약 테스트 63개가 통과했습니다. 실패 로그, 필수 배포 조합, 잘못된 `Content-Type` 매개변수, JSON과 스키마 단계 구분, 파서 대기 제한을 각 잡에서 확인했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/8b97f2110e0ecf914f00de49e2faa3398d05cbda) · [CI 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/attempts/2)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551445247) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359118) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359865) |
+| macOS | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551356654) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551356683) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551359245) |
+| Linux | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551357157) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551358688) | [63개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/job/147551358960) |
+
+첫 실행에서 macOS Node 22.18.0·24.22.1 잡 두 개가 10분 넘게 러너 배정을 기다렸습니다. 이미 통과한 7개 잡의 결과를 유지하고 대기 중인 두 잡을 취소해 같은 커밋에서 재실행했습니다. 재실행한 두 잡 모두 통과했습니다. 강제 GC 후 응답 본문 타임아웃은 9개 조합 모두 1.000~1.012초였습니다. [첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48085172396/attempts/1)
+
 ### 다음 확인
 
-- [ ] 실패 로그, 필수 배포 조합, HTTP 매개변수와 파서 개선을 포함한 후보의 교차 플랫폼 CI를 다시 확인합니다.
 - [ ] 게시 직후 레지스트리의 버전 반영 지연만 제한 시간 동안 재시도하도록 개선합니다.
 - [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
 

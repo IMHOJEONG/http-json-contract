@@ -66,6 +66,9 @@ else
     printf '%s\n' '@imhojeong:registry=https://npm.pkg.github.com' \
       '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$config"
   fi
+  if [[ -n "$expected_registry" ]]; then
+    node "$package_dir/scripts/wait-for-published-version.mjs" "$package" "$version" "$registry" "$config"
+  fi
   npm --prefix "$scratch/consumer" install --userconfig "$config" \
     --registry=https://registry.npmjs.org --save-exact --ignore-scripts --no-audit --no-fund \
     "${release_dependencies[@]}"

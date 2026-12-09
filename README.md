@@ -333,6 +333,8 @@ Rust 예제의 `PATCH /documents/42`는 `summary`를 생략하면 원래 값 `"I
 
 두 레지스트리에 같은 버전이 게시되면 GitHub Actions의 **Verify published packages**를 실행합니다. 릴리스 소스가 있는 브랜치 또는 태그를 지정하고 `package.json`과 같은 버전을 입력합니다. 각 잡은 별도 프로젝트를 만들고 공개 npm 패키지 또는 GitHub Packages의 스코프 패키지를 정확한 버전으로 설치합니다. npm 잠금 파일에서 버전과 레지스트리를 확인한 뒤 위와 같은 타입 검사와 Rust 계약 테스트를 실행합니다. [게시본 검증 워크플로](.github/workflows/verify-published-packages.yml)
 
+정확한 버전 조회가 `404`를 반환하면 최대 2분 동안 5초 간격으로 다시 조회합니다. 인증·권한 오류인 `401`·`403`과 기타 조회 오류는 즉시 보고합니다. 정확한 버전이 확인되면 설치로 넘어갑니다. [조회 테스트](scripts/wait-for-published-version.test.mjs)
+
 ### 같은 경로의 실패를 테스트 이름으로 구분
 
 Rust 예제의 `GET /todos`는 `compact`와 `full` 요청 모두에 HTTP 503을 반환합니다. CI는 별도 Node 테스트 프로세스에서 두 실패를 재현하고, 각 실패 이름과 `UNEXPECTED_STATUS` 오류에 경로·상태가 들어 있는지 확인합니다. 리포트에서 쿼리 문자열이 발견되면 검증이 실패합니다. [실패 예제](examples/rust/consumer/todos-failure-example.ts) · [로그 검증 테스트](examples/rust/consumer/todos-diagnostics.test.ts)

@@ -1,6 +1,6 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.3`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.3 PR](https://github.com/IMHOJEONG/http-json-contract/pull/1)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.4`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.4 PR](https://github.com/IMHOJEONG/http-json-contract/pull/3)
 
 ## 게시된 개선
 
@@ -10,6 +10,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.1` | npm 검색 키워드와 GitHub 저장소·이슈 링크를 추가했습니다. [패키지 메타데이터](../package.json) |
 | `v0.1.2` | 요청 메서드, 헤더, JSON 본문, 기대 상태 코드, 빈 응답 검사를 추가했습니다. 별도 주소의 Rust 서버를 비교하고 `204`와 `HEAD` 응답을 검사합니다. [요청 예제](../examples/rust/consumer/request.test.ts) · [서버 비교](../examples/rust/consumer/version-compatibility.test.ts) |
 | `v0.1.3` | MIT 라이선스, 응답 헤더 검증, 엄격한 UTF-8 검사, 응답 크기 제한을 추가했습니다. 동일한 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인합니다. [변경 상세](#v013에-반영된-개선) · [게시본 설치 검증](#v013-게시본-설치-검증) |
+| `v0.1.4` | Standard Schema 연결과 필드별 오류 경로, Rust·TypeScript 구·신 버전 조합 검사, 두 레지스트리의 게시본 검증을 추가했습니다. [변경 상세](#v014-변경과-검증) · [게시본 검증](#v014-게시본-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -134,7 +135,7 @@ Node 24.22.1과 Rust 1.96.0에서 기존 계약 테스트 두 건이 모두 통�
 | npm | `http-json-contract@0.1.3` | macOS arm64, Node 24.22.1에서 41개 통과, 실패 0개. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.3) |
 | GitHub Packages | `@imhojeong/http-json-contract@0.1.3` | GitHub Actions의 Ubuntu, Node 24.22.1에서 41개 통과, 실패 0개. [게시 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47992846126) · [설치·테스트 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/47993111299) |
 
-## v0.1.4 후보
+## v0.1.4 변경과 검증
 
 | 개선 | 검증 결과 |
 | --- | --- |
@@ -233,9 +234,18 @@ macOS arm64에서 Node 26.8.1의 후보와 Node 24.22.1의 npm용·GitHub Packag
 
 같은 커밋의 소스를 임시 디렉터리에서 빌드해 npm용과 GitHub Packages용 tarball을 각각 만들었습니다. 두 아카이브에는 공개 ESM 진입점과 타입 선언, README, MIT 라이선스 등 예상한 파일 9개가 들어 있습니다. 두 패키지의 실행 코드와 타입 선언은 동일하고 런타임 의존성이 없습니다. Node 24.22.1의 별도 프로젝트에 각각 설치한 뒤 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 계약 테스트 63개를 각각 통과했습니다.
 
-### 다음 확인
+## v0.1.4 게시본 검증
 
-- [ ] 게시 후 두 레지스트리에서 실제 v0.1.4를 내려받아 게시본 검증 워크플로를 실행합니다.
+PR #3의 머지 커밋 `b8a0cc6`의 CI가 통과했고, 같은 소스로 두 레지스트리에 v0.1.4를 게시했습니다. npm의 `latest`가 `0.1.4`이고 레지스트리의 `dist.integrity`가 게시에 사용한 아카이브의 값과 일치하는지 확인했습니다. [머지 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/b8a0cc6d7b074dab4ac0626d8b065d7968222a2e) · [머지 후 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48296607577)
+
+두 게시본을 각각 별도 프로젝트에 정확한 버전으로 설치했습니다. TypeScript 타입 검사는 DOM 타입 없이 실행했고, 계약 테스트는 별도 주소에서 실행한 실제 Rust v1·v2 서버를 사용했습니다.
+
+| 레지스트리 | 설치 패키지 | TypeScript | Rust 계약 테스트 | 실행 환경 |
+| --- | --- | --- | --- | --- |
+| npm | `http-json-contract@0.1.4` | 6.0.3·7.0.2 통과 | 63개 통과, 실패 0개 | macOS arm64의 Node 24.22.1, GitHub Actions. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.4) · [CI 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/job/148332058756) |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.4` | 6.0.3·7.0.2 통과 | 63개 통과, 실패 0개 | GitHub Actions. [게시 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48296671282) · [CI 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/job/148332062019) |
+
+첫 CI 실행에서 GitHub Packages 검증은 통과했습니다. npm 잡은 공개 조회에 v0.1.4가 표시되기 전에 `E404` 재시도 제한에 도달했습니다. 공개 조회를 확인한 뒤 같은 머지 커밋의 실패 잡을 다시 실행했고, 워크플로 전체가 통과했습니다. [첫 npm 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/job/148283255338) · [재실행 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/attempts/2)
 
 ## 갱신 방법
 

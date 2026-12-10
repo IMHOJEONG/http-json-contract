@@ -312,6 +312,16 @@ PR #5의 커밋 `5e321ca`를 임시 디렉터리에 풀어 macOS arm64에서 Nod
 - `UNEXPECTED_STATUS`, `UNEXPECTED_CONTENT_TYPE`, `UNEXPECTED_RESPONSE_BODY`가 확인되면 스트림 취소를 시작하고 오류를 반환합니다. 완료되지 않는 실제 Rust 응답을 복제한 뒤 복제본을 읽지 않은 상태에서 세 오류가 요청 타임아웃 전에 반환됐습니다. 두 스트림의 취소도 타임아웃 전에 완료됐습니다. [복제 응답 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts)
 - macOS arm64의 Node.js 24.22.1 npm용 설치본과 Node.js 26.8.1 GitHub Packages용 스코프 설치본에서 DOM 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 테스트 67개가 각각 통과했습니다. 새 타입 선언과 테스트에 수정 전 런타임을 연결한 임시 스코프 패키지에서는 로그 검증 1개와 복제 응답 검증 3개가 예상대로 실패했습니다. [설치 및 실행 스크립트](../examples/rust/run.sh)
 
+#### P0·P1 반영 후 교차 플랫폼 CI
+
+[PR #5](https://github.com/IMHOJEONG/http-json-contract/pull/5)의 `6b54a02`에서 Windows·macOS·Linux와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합이 통과했습니다. 각 잡의 로그에서 v0.1.5 설치본의 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 테스트 67개 통과, 실패 0개를 확인했습니다. Zod·Valibot 실패 로그의 동적 키 제거와 복제 응답의 상태·콘텐츠 타입·본문 오류가 타임아웃 전에 반환되는 세 회귀 검사도 각 잡에서 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/6b54a023146e344663e40491f4c77f53387b725f) · [워크플로 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238337) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238483) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238028) |
+| macOS | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238395) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238264) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238410) |
+| Linux | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238341) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238203) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238330) |
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

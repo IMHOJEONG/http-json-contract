@@ -282,6 +282,36 @@ macOS의 Node.js 24.22.1과 26.8.1에서 v0.1.5 후보 아카이브를 각각 �
 | macOS | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562231) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562671) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562714) |
 | Linux | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562683) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562824) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562699) |
 
+### v0.1.5 게시 전 tarball 설치 검증
+
+PR #5의 커밋 `5e321ca`를 임시 디렉터리에 풀어 macOS arm64에서 Node.js 24.22.1, npm 11.19.1, Rust 1.96.0으로 검증했습니다. npm용은 `npm pack`으로 만들었고 GitHub Packages용은 게시 워크플로의 스코프 패키징 스크립트로 준비한 뒤 `npm pack`으로 만들었습니다. 두 아카이브의 ESM 코드, 타입 선언, README, MIT 라이선스가 각각 일치했고, 매니페스트에서 이름·버전·공개 진입점과 런타임 의존성 0개를 확인했습니다. [검증 기준 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/5e321ca768d82f750b36ab9940c0bf42a9c4afde) · [스코프 패키징 스크립트](../scripts/pack-github-package.mjs)
+
+| 게시 대상 | 별도 프로젝트에 설치한 tarball | DOM 없는 타입 검사 | 실제 Rust 계약 테스트 |
+| --- | --- | --- | --- |
+| npm | `http-json-contract@0.1.5` | TypeScript 6.0.3·7.0.2 모두 통과 | 64개 통과, 실패 0개 |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.5` | TypeScript 6.0.3·7.0.2 모두 통과 | 64개 통과, 실패 0개 |
+
+두 임시 프로젝트에서 각각 `npm install`을 실행하고 잠금 파일에서 설치된 패키지 이름과 버전을 확인했습니다. 각 테스트는 별도 주소의 실제 Rust v1·v2 서버를 띄웠고, 프록시가 빈 `401`을 `500`으로 바꾸는 회귀 검출과 로그의 요청 값 제거 검사도 두 설치본에서 통과했습니다. [설치 및 실행 스크립트](../examples/rust/run.sh) · [프록시 회귀 검사](../examples/rust/consumer/ci-examples.test.ts)
+
+### v0.1.5 게시 전 추가 조사
+
+커밋 `5e321ca`의 npm용 tarball을 별도 프로젝트에 설치하고, 합성 데이터만 반환하는 Rust 1.96.0 서버로 추가 검증했습니다. macOS arm64의 Node.js 24.22.1과 26.8.1에서 같은 결과를 확인했습니다.
+
+| 우선순위 | 재현 결과 | 개선 후보와 완료 기준 |
+| --- | --- | --- |
+| P0 | `pathTemplate`으로 요청 ID와 쿼리를 가려도 Zod·Valibot의 `record` 검사에서 응답 객체의 동적 키가 `fieldPaths`에 남았습니다. | 리포트에서 `fieldPaths`를 생략하는 선택 옵션을 검토합니다. 임시 설치본에서는 두 검증기 모두 동적 키가 빠지고 코드·상태·경로 템플릿이 유지됐습니다. 공개 API와 타입 선언 검증은 구현 단계에서 진행합니다. [리포트 구현](../src/index.ts) · [Standard Schema의 오류 경로](https://standardschema.dev/#standard-schema) |
+| P1 | Fetch 계측이 `Response.clone()`으로 읽지 않는 복제본을 보관하고 Rust 응답 본문이 끝나지 않으면, 상태·콘텐츠 타입·비어 있지 않은 본문 오류의 반환이 `timeoutMs` 500ms까지 지연됐습니다. 네이티브 Fetch에서는 같은 오류를 1~4ms에 반환했습니다. | 계약 위반을 확인한 뒤 스트림 취소를 시작하고 완료를 기다리는 단계를 분리합니다. 임시 설치본에서는 복제 응답도 같은 오류 코드로 1~2ms에 반환했습니다. 구현 단계에서 종료되지 않는 본문과 스트림 정리도 회귀 테스트로 확인합니다. [응답 처리](../src/index.ts) |
+| P1 | Rust의 서로 다른 `u64` 두 값 `9007199254740992`, `9007199254740993`이 `JSON.parse()`와 Zod `z.number()`를 거치면 같은 숫자가 됐습니다. `z.int()`는 해당 값을 거부했고, 문자열 ID는 둘을 구분했습니다. | Rust의 큰 숫자 ID를 문자열로 직렬화하고 TypeScript에서 문자열로 검증하는 예제를 추가합니다. 숫자 계약을 요구하는 경우 안전 정수 검사가 잘못된 입력을 검출하는지도 확인합니다. [JSON 숫자 정밀도 기준](https://www.rfc-editor.org/rfc/rfc8259.html#section-6) |
+| P2 | `runContractMatrix()`에서 같은 서버 이름을 두 번 사용하면 동일한 서버·소비자 이름 조합에 성공과 실패가 모두 기록됐습니다. | 필수 조합을 검사하거나 요약하기 전에 각 축의 이름 중복을 검출하는 방안을 검토합니다. [조합 실행 구현](../src/matrix.ts) |
+
+기존 API로 `307`과 `Location`, 조건부 `304`와 `ETag`도 확인했습니다. `307` 응답에서는 대상 URL로 이동하기 전 상태가 관찰됐습니다. 이 조사에서는 수정안을 임시 설치본에서 확인했습니다.
+
+### v0.1.5 동적 키 숨김과 스트림 취소 회귀 검증
+
+- `formatContractFailure()`에 `includeFieldPaths: false`를 추가해 포맷된 리포트의 스키마 필드 경로를 생략할 수 있게 했습니다. 실제 Rust 응답에서 Zod·Valibot의 `record` 검사가 기본 리포트에 동적 키를 남기는 것을 확인한 뒤, 두 검증기의 자식 테스트 출력에서 동적 키와 `fieldPaths`가 빠지고 `PARSER_ERROR`, 상태 `200`, `schema` 단계, 경로 템플릿이 표시되는지 확인했습니다. [로그 검증](../examples/rust/consumer/ci-examples.test.ts)
+- `UNEXPECTED_STATUS`, `UNEXPECTED_CONTENT_TYPE`, `UNEXPECTED_RESPONSE_BODY`가 확인되면 스트림 취소를 시작하고 오류를 반환합니다. 완료되지 않는 실제 Rust 응답을 복제한 뒤 복제본을 읽지 않은 상태에서 세 오류가 요청 타임아웃 전에 반환됐습니다. 두 스트림의 취소도 타임아웃 전에 완료됐습니다. [복제 응답 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts)
+- macOS arm64의 Node.js 24.22.1 npm용 설치본과 Node.js 26.8.1 GitHub Packages용 스코프 설치본에서 DOM 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 테스트 67개가 각각 통과했습니다. 새 타입 선언과 테스트에 수정 전 런타임을 연결한 임시 스코프 패키지에서는 로그 검증 1개와 복제 응답 검증 3개가 예상대로 실패했습니다. [설치 및 실행 스크립트](../examples/rust/run.sh)
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

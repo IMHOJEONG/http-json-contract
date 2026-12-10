@@ -2,23 +2,33 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runConsumerExample } from "./run-consumer-example.ts";
 
-test("keeps response, authorization, and query values out of real failure logs", () => {
+test("keeps response values and opted-out schema keys out of real failure logs", () => {
   const example = new URL("./schema-failure-example.ts", import.meta.url);
   const { status, log } = runConsumerExample(example);
   assert.equal(status, 1);
+  assert.equal(
+    /schema-log-(?:body|auth|query)-fixture|schemaLogDynamicKeyFixture|record-report-fixture/i.test(log),
+    false,
+    "The failure log exposed a synthetic request or response value",
+  );
   assert.match(log, /^not ok \d+ - GET \/todos \(schema failure\)$/m);
   assert.match(log, /^not ok \d+ - GET \/todos \(parser failure\)$/m);
-  assert.equal(Array.from(log.matchAll(/"code":"PARSER_ERROR"/g)).length, 2);
+  assert.equal(Array.from(log.matchAll(/"code":"PARSER_ERROR"/g)).length, 4);
   assert.match(log, /"path":"\/todos\/schema\/report-fixture"/);
   assert.match(log, /"phase":"schema"/);
   assert.match(log, /"fieldPaths":\["todos\[1\]\.completed"\]/);
   assert.ok(process.env.API_BASE_URL, "API_BASE_URL is required");
   assert.ok(log.includes(`"origin":"${new URL(process.env.API_BASE_URL).origin}"`));
-  assert.equal(
-    /schema-log-(?:body|auth|query)-fixture/i.test(log),
-    false,
-    "The failure log exposed a synthetic body, authorization, or query value",
-  );
+
+  for (const validator of ["Zod", "Valibot"]) {
+    const name = `GET /todos (${validator} record failure)`;
+    const report = log.split(/\r?\n/).find((line) => line.includes(`"testName":"${name}"`));
+    assert.ok(report, `Expected a failure report for ${validator}`);
+    assert.match(report, /"code":"PARSER_ERROR"/);
+    assert.match(report, /"path":"\/todos\/schema\/:example"/);
+    assert.match(report, /"status":200,"phase":"schema"/);
+    assert.doesNotMatch(report, /"fieldPaths"/);
+  }
 });
 
 test("fails CI only when a required deployment combination breaks", () => {

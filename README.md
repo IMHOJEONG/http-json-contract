@@ -247,12 +247,17 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 
 v0.1.5부터 동적 경로가 있는 테스트에서 `formatContractFailure()`의 세 번째 인자로 정적인 `pathTemplate`을 지정할 수 있습니다. 두 인자만 사용하면 리포트의 `path`에는 쿼리를 제외한 요청 경로가 표시됩니다. 실제 ID가 들어갈 수 있는 요청에는 `/api/todos/:id`처럼 작성합니다. 이 옵션은 포맷된 리포트에 적용되므로 CI에는 정적인 테스트 이름과 포맷된 결과를 출력합니다.
 
+응답 객체의 동적 키가 스키마 검사 경로에 들어갈 수 있으면 `includeFieldPaths: false`로 리포트의 `fieldPaths`를 생략합니다. 응답의 상태, 오류 코드와 스키마 실패 단계는 계속 표시됩니다. [Zod·Valibot 로그 검증](examples/rust/consumer/ci-examples.test.ts)
+
 ```ts
 try {
   await client.request({ path, expectedStatus: 401 }, parseAuthError);
 } catch (error) {
   throw new Error(JSON.stringify(
-    formatContractFailure("GET Todo 인증 실패", error, { pathTemplate: "/api/todos/:id" }),
+    formatContractFailure("GET Todo 인증 실패", error, {
+      pathTemplate: "/api/todos/:id",
+      includeFieldPaths: false,
+    }),
   ));
 }
 ```
@@ -270,6 +275,8 @@ try {
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 
 `timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
+
+상태 또는 콘텐츠 타입이 다르거나 빈 응답에서 본문 바이트를 읽었다면, 스트림 취소를 시작한 뒤 해당 계약 오류를 반환합니다. 읽지 않은 복제 응답 때문에 취소가 대기 중이어도 오류를 받을 수 있습니다. [복제 응답 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
 
 파서 결과를 기다리는 시간을 제한하려면 `createJsonContractClient({ baseUrl, parserTimeoutMs: 500 })`을 사용합니다. 본문을 읽고 디코딩한 뒤 파서 호출 시점부터 밀리초를 셉니다. 시간 제한을 넘으면 상태 코드와 함께 `TIMEOUT`, `phase: "parser"`를 기록합니다. 옵션을 생략하면 파서에는 별도 대기 제한이 적용되지 않습니다. 이 옵션은 라이브러리가 결과를 기다리는 시간을 제한하므로, 동기 작업을 중단하거나 실행 중인 비동기 작업을 취소하려면 파서에서 별도로 처리해야 합니다.
 

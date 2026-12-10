@@ -120,13 +120,15 @@ export type JsonContractFailure =
 export interface JsonContractFailureOptions {
   /** A static route template, such as `/todos/:id`, to display in place of the request path. */
   readonly pathTemplate?: string;
+  /** Include schema field paths, which can contain keys from the response. Defaults to true. */
+  readonly includeFieldPaths?: boolean;
 }
 
 /** Return selected fields for reports without copying error messages or causes. */
 export function formatContractFailure(
   testName: string,
   error: unknown,
-  { pathTemplate }: JsonContractFailureOptions = {},
+  { pathTemplate, includeFieldPaths = true }: JsonContractFailureOptions = {},
 ): JsonContractFailure {
   if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
   return {
@@ -138,7 +140,9 @@ export function formatContractFailure(
     expectedStatus: error.expectedStatus,
     status: error.status,
     ...(error.phase === undefined ? {} : { phase: error.phase }),
-    ...(error.cause instanceof SchemaValidationError ? { fieldPaths: error.cause.paths } : {}),
+    ...(includeFieldPaths && error.cause instanceof SchemaValidationError
+      ? { fieldPaths: error.cause.paths }
+      : {}),
   };
 }
 
@@ -224,7 +228,8 @@ async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> 
       const chunk = await reader.read();
       if (chunk.done) return false;
       if (chunk.value.byteLength > 0) {
-        await reader.cancel().catch(() => {});
+        // A cloned response can keep the cancellation promise pending.
+        void reader.cancel().catch(() => {});
         return true;
       }
     }
@@ -383,7 +388,7 @@ export function createJsonContractClient({
     const contentType = response.headers.get("content-type");
     const responseDetails = { ...requestDetails, status, contentType };
     if (status !== expectedStatus) {
-      await response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch(() => {});
       throw new JsonContractError(
         "UNEXPECTED_STATUS",
         `expected HTTP ${expectedStatus}, received ${status}`,
@@ -401,7 +406,7 @@ export function createJsonContractClient({
     const { response, signal, responseDetails } = await send(options);
     const { contentType } = responseDetails;
     if (!isJsonContentType(contentType)) {
-      await response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch(() => {});
       throw new JsonContractError(
         "UNEXPECTED_CONTENT_TYPE",
         `expected JSON, received ${contentType ?? "no content type"}`,

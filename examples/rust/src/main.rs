@@ -11,7 +11,7 @@ use axum::{
 };
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
-use std::{convert::Infallible, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 #[cfg(feature = "browser-demo")]
 mod browser;
@@ -198,6 +198,14 @@ struct SchemaTodos {
 }
 
 async fn schema_todos(Path(example): Path<String>) -> Response {
+    if example == "record-report-fixture" {
+        return Json(BTreeMap::from([(
+            "flags",
+            BTreeMap::from([("schemaLogDynamicKeyFixture", "schema-log-body-fixture")]),
+        )]))
+        .into_response();
+    }
+
     let (completed, is_completed, priority) = match example.as_str() {
         "baseline" => (Some(Completion::Boolean(false)), None, None),
         "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
@@ -291,6 +299,10 @@ async fn create_preferences(
             .insert("location", HeaderValue::from_static("/preferences"));
     }
     response
+}
+
+fn stalled_body() -> Body {
+    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>())
 }
 
 #[tokio::main]
@@ -389,12 +401,15 @@ async fn main() -> std::io::Result<()> {
         )
         .route(
             "/stalled-response",
-            get(|| async {
-                (
-                    [("content-type", "application/json")],
-                    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>()),
-                )
-            }),
+            get(|| async { ([("content-type", "application/json")], stalled_body()) }),
+        )
+        .route(
+            "/stalled-status",
+            get(|| async { (StatusCode::BAD_GATEWAY, stalled_body()) }),
+        )
+        .route(
+            "/stalled-media-type",
+            get(|| async { ([("content-type", "text/plain")], stalled_body()) }),
         )
         .route(
             "/delayed-response",

@@ -82,6 +82,38 @@ test("runs all four deployment combinations and keeps the failed pair", async ()
   assert.equal(failed.error.origin, new URL(baseUrl).origin);
 });
 
+const namedVersions = [{ name: "v1", value: 1 }, { name: "v2", value: 2 }] as const;
+const duplicateNames = [namedVersions[0], { name: "v1", value: 2 }] as const;
+
+for (const { servers, consumers, axis } of [
+  { servers: duplicateNames, consumers: namedVersions, axis: "Server" },
+  { servers: namedVersions, consumers: duplicateNames, axis: "Consumer" },
+]) {
+  test(`rejects duplicate ${axis.toLowerCase()} names before checking any deployment pair`, async () => {
+    let checkCount = 0;
+    await assert.rejects(runContractMatrix({
+      servers,
+      consumers,
+      check() { checkCount += 1; },
+    }), { name: "TypeError", message: `${axis} names must be unique` });
+    assert.equal(checkCount, 0);
+  });
+}
+
+test("allows the same labels on the server and consumer axes", async () => {
+  const results = await runContractMatrix({
+    servers: namedVersions,
+    consumers: namedVersions,
+    check() {},
+  });
+  assert.deepEqual(results.map(({ server, consumer, ok }) => [server, consumer, ok]), [
+    ["v1", "v1", true],
+    ["v1", "v2", true],
+    ["v2", "v1", true],
+    ["v2", "v2", true],
+  ]);
+});
+
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {
   await assert.rejects(expectCompatible("/preferences?rename_field=true"), {
     code: "ERR_ASSERTION",

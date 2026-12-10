@@ -47,6 +47,25 @@ async fn documents() -> impl IntoResponse {
     )
 }
 
+const DOCUMENT_IDS: [u64; 3] = [
+    9_007_199_254_740_991,
+    9_007_199_254_740_992,
+    9_007_199_254_740_993,
+];
+
+#[derive(Serialize)]
+struct DocumentId<T> {
+    id: T,
+}
+
+async fn document_ids() -> impl IntoResponse {
+    Json(DOCUMENT_IDS.map(|id| DocumentId { id: id.to_string() }))
+}
+
+async fn numeric_document_ids() -> impl IntoResponse {
+    Json(DOCUMENT_IDS.map(|id| DocumentId { id }))
+}
+
 async fn delete_document() -> impl IntoResponse {
     (StatusCode::NO_CONTENT, [("cache-control", "no-store")])
 }
@@ -319,6 +338,8 @@ async fn main() -> std::io::Result<()> {
     };
     let app = Router::new()
         .route("/documents", get(documents))
+        .route("/documents/ids", get(document_ids))
+        .route("/documents/ids/numeric", get(numeric_document_ids))
         .route(
             "/documents/42",
             delete(delete_document).patch(patch_document),

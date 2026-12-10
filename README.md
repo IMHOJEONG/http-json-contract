@@ -37,7 +37,12 @@ JSON 응답의 잘못된 UTF-8은 `RESPONSE_BODY_ERROR`가 됩니다. 서버나 
 
 ### v0.1.3에서 v0.1.4로 업그레이드
 
-v0.1.4 후보는 기존 파서 콜백과 `JsonContractErrorCode`의 오류 코드를 유지합니다. 스키마 연결, 실패 리포트, 파서 대기 제한은 원하는 테스트에 추가할 수 있습니다. 잘못된 `Content-Type` 매개변수는 이제 `UNEXPECTED_CONTENT_TYPE`으로 보고합니다. [스키마 연결](#스키마로-응답-검사-v014) · [Content-Type 검증](#json-응답의-content-type-검증-v013)
+v0.1.4에서는 기존 파서 콜백과 `JsonContractErrorCode`의 오류 코드를 사용할 수 있습니다. 스키마 연결, 실패 리포트, 파서 대기 제한은 원하는 테스트에 추가할 수 있습니다. 잘못된 `Content-Type` 매개변수는 `UNEXPECTED_CONTENT_TYPE`으로 보고합니다. [스키마 연결](#스키마로-응답-검사-v014) · [Content-Type 검증](#json-응답의-content-type-검증-v013)
+
+### v0.1.4에서 v0.1.5로 업그레이드
+
+- `formatContractFailure()`에 정적인 `pathTemplate`을 지정하면 요청 ID 대신 `/todos/:id` 같은 경로를 표시합니다. 응답의 동적 필드 키도 가리려면 `includeFieldPaths: false`로 스키마 필드 경로를 생략합니다. [실패 원인 분류](#실패-원인-분류)
+- `runContractMatrix()`의 서버 목록과 소비자 목록에서 각각 고유한 이름을 사용합니다. 같은 목록에 중복 이름이 있으면 첫 검사 전에 `TypeError`로 거부됩니다. [배포 순서와 롤백 확인](#배포-순서와-롤백-확인)
 
 ## 실제 Rust 서버와 첫 계약 테스트 실행
 
@@ -131,7 +136,20 @@ try {
 
 `parseWithSchema()`에서 JSON 문법이 깨지면 `phase: "json"`을 기록합니다. 유효한 JSON이 스키마와 어긋나면 `phase: "schema"`와 필드 경로를 기록합니다. 두 경우 모두 `PARSER_ERROR`로 분류합니다. [JSON·스키마 구분 테스트](examples/rust/consumer/schema.test.ts)
 
-CI에서는 위처럼 선택된 필드로 새 오류를 만들어 테스트를 실패시키면 됩니다. 예제는 실제 `node --test` 프로세스에서 스키마 오류와 원문을 포함한 파서 오류를 발생시킵니다. 두 실패가 보고되고 합성 응답 값, 인증 헤더 값, 쿼리 값이 로그에 없는지 확인합니다. [실패 예제](examples/rust/consumer/schema-failure-example.ts) · [로그 검증](examples/rust/consumer/ci-examples.test.ts)
+예제는 별도 `node --test` 프로세스에서 네 가지 실패를 재현합니다. 고정 필드의 스키마 오류, 원문을 포함한 파서 오류, Zod와 Valibot의 동적 키 오류를 각각 검사합니다. 부모 테스트는 합성 응답 값·인증 헤더 값·쿼리 값이 출력에서 빠지고, `includeFieldPaths: false`를 적용한 두 리포트에 동적 키가 남지 않는지 확인합니다. [실패 예제](examples/rust/consumer/schema-failure-example.ts) · [로그 검증](examples/rust/consumer/ci-examples.test.ts)
+
+#### Rust의 큰 정수 ID 검증
+
+Rust의 `u64` ID가 JavaScript의 안전 정수 범위를 넘을 수 있으면 `id.to_string()`으로 JSON 문자열을 보냅니다. Rust 예제의 `/documents/ids`에서 이 응답을 십진수 문자열 스키마로 검사합니다. [Rust 응답 예제](examples/rust/src/main.rs) · [ID 계약 테스트](examples/rust/consumer/document-ids.test.ts)
+
+```ts
+const parseDocumentIds = parseWithSchema(z.array(z.object({
+  id: z.string().regex(/^(0|[1-9]\d*)$/),
+})));
+const documents = await api.get("/documents/ids", parseDocumentIds);
+```
+
+같은 ID를 JSON 숫자로 보내는 `/documents/ids/numeric`에서는 `9007199254740992`와 `9007199254740993`이 파싱 뒤 같은 값이 되고 `z.number()` 검사를 통과합니다. 숫자 계약을 유지해야 하면 `z.int().nonnegative()`로 검사합니다. 예제에서 이 스키마는 안전 범위에 있는 첫 ID를 허용하고 범위를 넘는 두 ID를 `[1].id`와 `[2].id`로 보고합니다. [JSON 숫자 정밀도 기준](https://www.rfc-editor.org/rfc/rfc8259.html#section-6)
 
 ### 요청 API (v0.1.2)
 
@@ -317,6 +335,8 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 필드 추가와 이름 변경도 비교합니다. v2에서 `?rename_field=true`로 필드 이름을 바꾸면 기존 파서가 수신 거부 값 `false` 대신 기본값 `true`를 반환하고, 테스트는 이 차이를 검출합니다.
 
 v0.1.4의 `runContractMatrix({ servers, consumers, check })`는 서버 두 개와 소비자 두 개를 조합합니다. 각 항목은 `{ name, value }`이며, `check`에서 기존 파서와 앱 동작 단언을 실행합니다. 네 결과는 서버 순서와 소비자 순서대로 반환됩니다. 실패한 조합에는 원본 오류와 `ok: false`가 남으므로, 테스트에서 배포에 필요한 조합이 모두 성공했는지 판단할 수 있습니다. [배포 조합 헬퍼 예제](examples/rust/consumer/version-compatibility.test.ts)
+
+v0.1.5부터 서버 목록과 소비자 목록에는 각각 고유한 `name`을 지정합니다. 같은 목록 안에 중복 이름이 있으면 첫 `check`를 호출하기 전에 `TypeError`로 거부됩니다. 서버 `v1`과 소비자 `v1`처럼 서로 다른 목록에서 같은 이름을 사용할 수 있습니다. [이름 중복 회귀 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
 위의 Rust v1·v2 서버 주소를 환경 변수에 설정하고 아래 예제를 실행합니다. 기본 정책은 서버 선배포에 필요한 조합을 검사해 종료 코드 `0`을 반환합니다. `REQUIRE_SERVER_ROLLBACK=1`을 설정하면 새 앱과 구 서버의 조합도 필수가 되고, 이 예제에서는 `PARSER_ERROR`와 해당 조합 이름이 출력되며 종료 코드 `1`을 반환합니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 

@@ -322,6 +322,18 @@ PR #5의 커밋 `5e321ca`를 임시 디렉터리에 풀어 macOS arm64에서 Nod
 | macOS | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238395) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238264) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238410) |
 | Linux | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238341) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238203) | [67개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48484898473/job/148941238330) |
 
+### v0.1.5 Rust 큰 정수 ID 계약 검증
+
+Rust 예제는 같은 `u64` ID 세 개를 `/documents/ids`에서는 `to_string()`으로 직렬화하고, `/documents/ids/numeric`에서는 JSON 숫자로 직렬화합니다. 숫자 응답의 원문에는 세 값이 구분됐지만 `JSON.parse()`와 Zod `z.number()`를 거치자 `9007199254740992`와 `9007199254740993`이 같은 값이 됐습니다. `z.int().nonnegative()`의 스키마 검사에서는 이 두 값의 경로 `[1].id`와 `[2].id`를 검출했습니다. 십진수 문자열 스키마는 문자열 ID 세 개를 그대로 읽었고, 같은 ID를 숫자로 보내는 경우에는 `PARSER_ERROR`를 반환했습니다. [ID 계약 테스트](../examples/rust/consumer/document-ids.test.ts) · [사용 예제](../README.md#rust의-큰-정수-id-검증)
+
+macOS arm64에서 Node.js 24.22.1과 26.8.1로 후보 tarball을 각각 설치했습니다. 두 환경에서 DOM 타입 없이 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 테스트 70개가 모두 통과했습니다. 새 ID 계약 테스트는 3개입니다.
+
+### v0.1.5 배포 조합 이름 중복 검증
+
+`runContractMatrix()`에서 서버 목록과 소비자 목록의 이름을 각각 검사합니다. 같은 목록 안에 중복이 있으면 `TypeError`를 반환하며 `check` 호출 횟수는 0입니다. 서버 목록의 `v1`과 소비자 목록의 `v1`처럼 서로 다른 목록에서 같은 이름을 사용하면 네 조합을 순서대로 실행합니다. 수정 전 설치본에서 서버·소비자 이름 중복 테스트가 각각 실패하는 것을 확인했습니다. [조합 실행 구현](../src/matrix.ts) · [조합 테스트](../examples/rust/consumer/version-compatibility.test.ts)
+
+macOS arm64의 Node.js 24.22.1과 26.8.1에 수정한 후보 tarball을 각각 설치했습니다. 두 환경에서 DOM 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버를 포함한 예제 테스트 73개가 모두 통과했습니다. 기존 Rust·TypeScript 구·신 배포 조합과 필수 조합 실패 검증도 통과했습니다. [필수 조합 CI 예제](../examples/rust/consumer/ci-examples.test.ts)
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

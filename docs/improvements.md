@@ -272,6 +272,16 @@ v0.1.4에서는 합성 Fetch 응답으로 빈 `401`과 JSON `404` 검사를 확�
 
 macOS의 Node.js 24.22.1과 26.8.1에서 v0.1.5 후보 아카이브를 각각 임시 프로젝트에 설치했습니다. 두 실행 모두 DOM 타입 없이 TypeScript 6.0.3·7.0.2 타입 검사와 Rust 예제 테스트 64개를 통과했습니다. 정상 프록시의 자식 테스트는 종료 코드 `0`, 빈 `401`을 `500`으로 바꾼 프록시는 종료 코드 `1`이었습니다. 실패 출력에 `UNEXPECTED_STATUS`, `/api/todos/:id`, `expectedStatus: 401`, `status: 500`이 있었고 실제 ID·쿼리 값·테스트 토큰은 없었습니다. [실행 스크립트](../examples/rust/run.sh) · [회귀 검증](../examples/rust/consumer/ci-examples.test.ts)
 
+### v0.1.5 교차 플랫폼 CI
+
+[PR #5](https://github.com/IMHOJEONG/http-json-contract/pull/5)의 소스 커밋 `f1a5024`에서 Windows·macOS·Linux와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합이 모두 통과했습니다. 각 잡의 로그에서 v0.1.5 후보 설치본의 DOM 없는 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 서버를 사용하는 테스트 64개 통과, 실패 0개를 확인했습니다. 프록시가 빈 `401`을 `500`으로 바꾸는 회귀와 실패 로그의 요청 값 제거 검사도 9개 잡에서 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/f1a50244e238c66814bdd91bb0b4b257d35bf5ee) · [워크플로 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562865) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562665) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562772) |
+| macOS | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562231) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562671) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562714) |
+| Linux | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562683) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562824) | [64개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48481988554/job/148931562699) |
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

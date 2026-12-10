@@ -247,6 +247,31 @@ PR #3의 머지 커밋 `b8a0cc6`의 CI가 통과했고, 같은 소스로 두 레
 
 첫 CI 실행에서 GitHub Packages 검증은 통과했습니다. npm 잡은 공개 조회에 v0.1.4가 표시되기 전에 `E404` 재시도 제한에 도달했습니다. 공개 조회를 확인한 뒤 같은 머지 커밋의 실패 잡을 다시 실행했고, 워크플로 전체가 통과했습니다. [첫 npm 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/job/148283255338) · [재실행 결과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48298240511/attempts/2)
 
+## v0.1.5 후보와 검증 순서
+
+`inside-next`의 `dev`에 반영된 공개 npm v0.1.4에서 `priority` 추가, `completed` 이름 변경 검출, TypeScript 5.9.3·7.0.2를 확인했습니다. 아래는 머지 커밋 `f74a02c`를 기준으로 검토한 후속 작업입니다. [머지 커밋의 계약 테스트](https://github.com/IMHOJEONG/inside-next/actions/runs/48318113710/job/148352958345)
+
+### inside-next에서 먼저 확인할 계약
+
+| 우선순위 | 검증 대상 | 완료 기준 |
+| --- | --- | --- |
+| P0 | Next.js `/api/todos` → Rust Gateway → `todo-service`의 인증 실패 응답 | `codex/todo-auth-contract`에서 만료·잘못된 서명 요청의 빈 `401`이 Next.js에서 `500`으로 바뀌는 문제를 로컬 재현했습니다. 수정 후 유효한 인증은 `200` JSON, 쿠키 누락·만료·잘못된 서명은 `401` JSON을 반환했고 토큰 로그 검사도 통과했습니다. Gateway와 웹 프록시를 계약 워크플로의 변경 경로에 넣었습니다. [재현 기준 Next.js 라우트](https://github.com/IMHOJEONG/inside-next/blob/f74a02cce39a3d4d5635d7b07d7a83d9a38f0f37/apps/web-service/app/api/todos/route.ts#L20-L71) |
+| P1 | `completed`의 불리언 계약 | 열린 PR #5를 최신 `dev`와 맞춘 뒤 공개 v0.1.4로 `false`가 유지되고 문자열 `"false"`가 실패하는지 확인합니다. 같은 검증에서 `null`과 필드 누락도 확인합니다. [PR #5](https://github.com/IMHOJEONG/inside-next/pull/5) |
+| P1 | 생성·완료 변경 요청과 이후 조회 | 웹 경계에서 생성 후 `completed: false`를 확인하고, 같은 ID를 `true`에서 `false`로 되돌린 뒤 GET에서도 `false`를 읽는지 확인합니다. 존재하지 않는 ID의 응답도 고정합니다. 현재 Rust의 `RecordNotFound`는 공통 DB 오류로 분류되어 `500`으로 응답하는 코드 경로가 있습니다. [웹 요청 전달](https://github.com/IMHOJEONG/inside-next/blob/f74a02cce39a3d4d5635d7b07d7a83d9a38f0f37/apps/web-service/app/api/todos/route.ts#L75-L118) · [Rust 완료 처리](https://github.com/IMHOJEONG/inside-next/blob/f74a02cce39a3d4d5635d7b07d7a83d9a38f0f37/apps/todo-service/src/modules/todo/service.rs#L24-L39) |
+| P2 | 목록 경계와 표시 필드 | 빈 목록은 `200`과 `[]`를 반환하고, 정상 목록은 문자열 `id`·`title` 및 기존 정렬을 유지하는지 확인합니다. 배열을 객체로 감싸거나 `title`이 `null`이면 기존 소비자 계약에서 실패해야 합니다. |
+
+### 라이브러리 후보
+
+| 우선순위 | 후보 | 완료 기준 |
+| --- | --- | --- |
+| P0 | 상태·본문 조합 예제 | 실제 Rust의 빈 `401`, 프록시의 JSON `401` 및 정상 JSON `200`을 검사합니다. 프록시가 빈 본문을 먼저 파싱하면 `500`이 발생하며 자식 테스트가 종료 코드 `1`을 반환하는지 확인합니다. [인증 계약 예제](../examples/rust/consumer/auth-proxy-example.ts) |
+| P1 | 실패 리포트의 동적 경로 가리기 | `formatContractFailure()`에 선택형 `pathTemplate`을 추가했습니다. 프록시 실패 리포트는 `/api/todos/:id`와 기대·실제 상태를 표시하고, 출력에서 실제 ID·쿼리 값·테스트 토큰이 빠지는지 확인합니다. [실패 리포트 구현](../src/index.ts) · [로그 검증](../examples/rust/consumer/ci-examples.test.ts) |
+| P2 | 필수 배포 조합 실패의 요약 | `runContractMatrix()`의 결과에 호출자가 선택한 필수 조합만 검사하는 방식을 검토합니다. 필수 조합 누락·실패를 구분하고, 실패 요약에 원본 예외를 넣지 않는지 확인합니다. 기존 예제로 충분하면 공개 API는 유지합니다. [기존 배포 정책 예제](../examples/rust/consumer/deployment-policy-example.ts) |
+
+v0.1.4에서는 합성 Fetch 응답으로 빈 `401`과 JSON `404` 검사를 확인했습니다. v0.1.5의 프록시 예제는 실제 HTTP 통신으로 같은 본문 규칙을 확인합니다.
+
+macOS의 Node.js 24.22.1과 26.8.1에서 v0.1.5 후보 아카이브를 각각 임시 프로젝트에 설치했습니다. 두 실행 모두 DOM 타입 없이 TypeScript 6.0.3·7.0.2 타입 검사와 Rust 예제 테스트 64개를 통과했습니다. 정상 프록시의 자식 테스트는 종료 코드 `0`, 빈 `401`을 `500`으로 바꾼 프록시는 종료 코드 `1`이었습니다. 실패 출력에 `UNEXPECTED_STATUS`, `/api/todos/:id`, `expectedStatus: 401`, `status: 500`이 있었고 실제 ID·쿼리 값·테스트 토큰은 없었습니다. [실행 스크립트](../examples/rust/run.sh) · [회귀 검증](../examples/rust/consumer/ci-examples.test.ts)
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

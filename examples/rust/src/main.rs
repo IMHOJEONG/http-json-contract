@@ -2,7 +2,10 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{Path, Query},
-    http::{HeaderMap, HeaderValue, StatusCode, header::CONTENT_TYPE},
+    http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
@@ -151,6 +154,27 @@ async fn unavailable_todos(Query(query): Query<TodosQuery>) -> StatusCode {
 }
 
 #[derive(Serialize)]
+struct AuthenticatedTodo {
+    id: String,
+    completed: bool,
+}
+
+async fn authenticated_todo(Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        != Some("Bearer auth-contract-example-token")
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(AuthenticatedTodo {
+        id,
+        completed: false,
+    })
+    .into_response()
+}
+
+#[derive(Serialize)]
 #[serde(untagged)]
 enum Completion {
     Boolean(bool),
@@ -292,6 +316,7 @@ async fn main() -> std::io::Result<()> {
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
         .route("/todos", get(unavailable_todos))
+        .route("/todos/{id}", get(authenticated_todo))
         .route("/todos/schema/{example}", get(schema_todos))
         .route("/content-type/{example}", get(content_type_response))
         .route(

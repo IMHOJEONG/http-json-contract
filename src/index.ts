@@ -117,14 +117,23 @@ export type JsonContractFailure =
     readonly fieldPaths?: readonly string[];
   };
 
+export interface JsonContractFailureOptions {
+  /** A static route template, such as `/todos/:id`, to display in place of the request path. */
+  readonly pathTemplate?: string;
+}
+
 /** Return selected fields for reports without copying error messages or causes. */
-export function formatContractFailure(testName: string, error: unknown): JsonContractFailure {
+export function formatContractFailure(
+  testName: string,
+  error: unknown,
+  { pathTemplate }: JsonContractFailureOptions = {},
+): JsonContractFailure {
   if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
   return {
     testName,
     code: error.code,
     method: error.method,
-    path: error.path.split(/[?#]/, 1)[0] ?? "",
+    path: (pathTemplate ?? error.path).split(/[?#]/, 1)[0] ?? "",
     origin: error.origin,
     expectedStatus: error.expectedStatus,
     status: error.status,

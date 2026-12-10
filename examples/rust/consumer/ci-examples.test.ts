@@ -33,3 +33,28 @@ test("fails CI only when a required deployment combination breaks", () => {
   assert.match(rollback.log, /"testName":"GET \/preferences \(Rust v1 × TypeScript v2\)"/);
   assert.match(rollback.log, /"code":"PARSER_ERROR"/);
 });
+
+test("detects a proxy turning an empty Rust 401 into 500 and hides the request values", () => {
+  const example = new URL("./auth-proxy-example.ts", import.meta.url);
+  const normal = runConsumerExample(example, { SIMULATE_PROXY_REGRESSION: "0" });
+  const regression = runConsumerExample(example, { SIMULATE_PROXY_REGRESSION: "1" });
+
+  for (const { log } of [normal, regression]) {
+    assert.equal(
+      /auth-proxy-(?:todo-id|query-value)-fixture|auth-contract-example-token/.test(log),
+      false,
+      "The test output exposed a synthetic ID, query value, or authorization token",
+    );
+    assert.match(log, /^ok \d+ - Rust returns an empty 401 without authentication$/m);
+    assert.match(log, /^ok \d+ - proxy returns JSON 200 with authentication$/m);
+  }
+  assert.equal(normal.status, 0, normal.log);
+  assert.match(normal.log, /^ok \d+ - proxy returns JSON 401 without authentication$/m);
+  assert.equal(regression.status, 1);
+  assert.deepEqual(regression.log.match(/^not ok \d+ - .+$/gm), [
+    "not ok 3 - proxy returns JSON 401 without authentication",
+  ]);
+  assert.match(regression.log, /"code":"UNEXPECTED_STATUS"/);
+  assert.match(regression.log, /"path":"\/api\/todos\/:id"/);
+  assert.match(regression.log, /"expectedStatus":401,"status":500/);
+});

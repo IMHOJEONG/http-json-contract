@@ -245,6 +245,18 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 
 `JsonContractError.code`로 실패 지점을 분류할 수 있습니다. 클라이언트가 만든 에러에는 `method`, 쿼리를 제외한 `path`, `origin`, `expectedStatus`가 들어갑니다. `origin`은 에러 메시지에도 표시되므로 두 서버의 같은 경로에서 실패해도 어느 서버에서 발생했는지 확인할 수 있습니다. 응답을 받은 경우 `status`와 `contentType`이 추가되고, 원본 예외가 있으면 `cause`에 보존됩니다. 잘못된 클라이언트 설정이나 다른 origin을 가리키는 경로는 `TypeError` 또는 `RangeError`로 보고합니다.
 
+v0.1.5부터 동적 경로가 있는 테스트에서 `formatContractFailure()`의 세 번째 인자로 정적인 `pathTemplate`을 지정할 수 있습니다. 두 인자만 사용하면 리포트의 `path`에는 쿼리를 제외한 요청 경로가 표시됩니다. 실제 ID가 들어갈 수 있는 요청에는 `/api/todos/:id`처럼 작성합니다. 이 옵션은 포맷된 리포트에 적용되므로 CI에는 정적인 테스트 이름과 포맷된 결과를 출력합니다.
+
+```ts
+try {
+  await client.request({ path, expectedStatus: 401 }, parseAuthError);
+} catch (error) {
+  throw new Error(JSON.stringify(
+    formatContractFailure("GET Todo 인증 실패", error, { pathTemplate: "/api/todos/:id" }),
+  ));
+}
+```
+
 | 코드 | 의미 |
 | --- | --- |
 | `INVALID_REQUEST` | 요청 구성 또는 JSON 직렬화 실패 |
@@ -343,6 +355,12 @@ Rust 예제의 `GET /todos`는 `compact`와 `full` 요청 모두에 HTTP 503을 
 GET /todos (compact) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
 GET /todos (full) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 503 (origin: http://127.0.0.1:4101)
 ```
+
+### 서비스와 프록시의 인증 응답 검증 (v0.1.5)
+
+`pnpm test:example`에는 실제 Rust 서비스와 로컬 HTTP 프록시를 연결한 인증 계약 예제가 포함됩니다. Rust에 인증 없이 직접 요청하면 `requestWithoutBody()`로 빈 `401`을 확인합니다. 프록시에는 `request()`와 스키마 파서를 사용해 인증 요청의 `200` JSON과 인증이 없는 요청의 `401` JSON을 각각 확인합니다.
+
+별도 Node 테스트 프로세스에서 프록시가 빈 `401`을 먼저 JSON으로 파싱하는 회귀를 재현합니다. 프록시가 `500`을 반환하면 프로세스가 종료 코드 `1`을 내고, 리포트에 `UNEXPECTED_STATUS`, `/api/todos/:id`, 기대 상태 `401`, 실제 상태 `500`이 표시됩니다. CI 테스트는 출력에서 실제 ID, 쿼리 값, 예제 인증 토큰이 빠졌는지도 검사합니다. [인증 계약 예제](examples/rust/consumer/auth-proxy-example.ts) · [회귀 검증](examples/rust/consumer/ci-examples.test.ts)
 
 ## 브라우저 데모
 

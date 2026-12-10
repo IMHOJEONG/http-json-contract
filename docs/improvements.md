@@ -334,6 +334,23 @@ macOS arm64에서 Node.js 24.22.1과 26.8.1로 후보 tarball을 각각 설치�
 
 macOS arm64의 Node.js 24.22.1과 26.8.1에 수정한 후보 tarball을 각각 설치했습니다. 두 환경에서 DOM 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버를 포함한 예제 테스트 73개가 모두 통과했습니다. 기존 Rust·TypeScript 구·신 배포 조합과 필수 조합 실패 검증도 통과했습니다. [필수 조합 CI 예제](../examples/rust/consumer/ci-examples.test.ts)
 
+### v0.1.5 최종 소스의 CI와 게시 전 설치 검증
+
+[PR #5](https://github.com/IMHOJEONG/http-json-contract/pull/5)의 소스 커밋 `6d213c2`에서 Windows·macOS·Linux와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합이 통과했습니다. 모든 잡에서 DOM 타입 없이 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버를 포함한 예제 테스트 73개 통과, 실패 0개를 확인했습니다. 큰 `u64` ID 검증과 배포 조합 이름 중복 회귀도 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/6d213c284a04300956bb588cc30d2d06c9ab5c1f) · [워크플로 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352)
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237824) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237731) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237874) |
+| macOS | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237481) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237641) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237257) |
+| Linux | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237814) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237563) | [73개 통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48504914352/job/149008237652) |
+
+같은 소스를 macOS arm64의 Node.js 24.22.1과 Rust 1.96.0에서 다시 빌드했습니다. npm tarball과 GitHub Packages용 스코프 tarball을 별도 프로젝트에 각각 `npm install`했습니다. 각 아카이브의 9개 파일을 검사했고, ESM 코드·타입 선언·README·MIT 라이선스 내용이 두 아카이브에서 일치했습니다. [스코프 패키징](../scripts/pack-github-package.mjs) · [설치 검증](../examples/rust/run.sh)
+
+| 게시 대상 | 설치 이름과 버전 | TypeScript 6.0.3·7.0.2 | Rust 예제 테스트 |
+| --- | --- | --- | --- |
+| npm | `http-json-contract@0.1.5` | 모두 통과 | 73개 통과, 실패 0개 |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.5` | 모두 통과 | 73개 통과, 실패 0개 |
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

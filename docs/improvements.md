@@ -398,6 +398,20 @@ Node.js 26의 세 CI 잡에서 로컬의 190.502초 지연은 재현되지 않�
 | P1 | 응답을 다 읽은 뒤에도 호출자 신호로 파서 결과 대기를 취소할 수 있습니다. | `REQUEST_FAILED`, `aborted: true`, `phase: "parser"`를 확인했습니다. 취소 뒤 파서의 늦은 성공·실패, 별도 파서 제한 시간, 본문 읽기 제한과의 분리도 확인했습니다. [파서 취소 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts) |
 | P2 | 강제 GC 타임아웃 검사를 전송 제한 신호 단독과 활성 호출자 신호가 함께 있는 경우에 각각 실행합니다. | 실제 Rust 서버가 헤더를 먼저 보내고 본문을 지연할 때 두 경우 모두 `200`을 받은 상태로 1초 부근에 `TIMEOUT`을 반환하는지 확인합니다. [강제 GC 회귀 테스트](../examples/rust/consumer/request.test.ts) |
 
+### v0.1.6 후속 개선의 9개 CI 결과
+
+[PR #6](https://github.com/IMHOJEONG/http-json-contract/pull/6)의 소스 커밋 `86fe8df`에서 Windows·macOS·Linux와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합이 모두 통과했습니다. 각 잡에서 실제 Rust 서버 두 개를 띄웠고, 예제 테스트 110개가 통과했습니다. 실패와 건너뛴 테스트는 각각 0개였습니다. DOM 타입 없이 설치된 패키지의 선언을 TypeScript 6.0.3·7.0.2로 각각 검사했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/86fe8df7b52132f7a27a384757ea57b5e31b6513) · [CI 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808)
+
+각 셀은 전송 타임아웃 신호만 사용한 경우와 활성 호출자 신호를 추가한 경우의 순서로 경과 시간과 강제 GC 횟수를 보여 줍니다. 두 경우 모두 본문을 읽는 중 `TIMEOUT`을 반환했습니다.
+
+| 운영체제 | Node.js 22.18.0 | Node.js 24.22.1 | Node.js 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [1004 ms (22회) / 1009 ms (22회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799882) | [1012 ms (21회) / 1013 ms (22회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799832) | [1002 ms (21회) / 1019 ms (23회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799861) |
+| macOS | [1001 ms (24회) / 1002 ms (24회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036800660) | [1008 ms (24회) / 1004 ms (23회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799880) | [1003 ms (24회) / 1003 ms (23회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799670) |
+| Linux | [1001 ms (24회) / 1001 ms (24회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799803) | [1000 ms (24회) / 1001 ms (24회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036800022) | [1000 ms (24회) / 1002 ms (24회)](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48800469808/job/150036799377) |
+
+Node.js 26의 복합 신호 검사에서는 Windows 1,019 ms, macOS 1,003 ms, Linux 1,002 ms를 기록했습니다. 앞서 로컬에서 관측한 190.502초 지연은 이번 실행에서 재현되지 않았습니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

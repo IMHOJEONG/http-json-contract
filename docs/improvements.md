@@ -412,6 +412,21 @@ Node.js 26의 세 CI 잡에서 로컬의 190.502초 지연은 재현되지 않�
 
 Node.js 26의 복합 신호 검사에서는 Windows 1,019 ms, macOS 1,003 ms, Linux 1,002 ms를 기록했습니다. 앞서 로컬에서 관측한 190.502초 지연은 이번 실행에서 재현되지 않았습니다.
 
+### v0.1.6 게시 전 tarball 설치 검증
+
+2026-12-11에 [PR #6의 후보 커밋 `54a68cb`](https://github.com/IMHOJEONG/http-json-contract/commit/54a68cb0e8da8f5d70895861f86792d442448c26)를 macOS arm64에서 검증했습니다. Node.js 24.22.1, npm 11.19.1, Rust 1.96.0을 사용했습니다. npm용은 `npm pack --ignore-scripts`로 만들었고, GitHub Packages용은 게시 워크플로의 스코프 패키징 스크립트로 준비한 뒤 같은 명령으로 묶었습니다. [스코프 패키징 스크립트](../scripts/pack-github-package.mjs)
+
+두 tarball은 각각 파일 9개를 포함했습니다. ESM 코드·타입 선언·README·MIT 라이선스는 바이트 단위로 일치했습니다. 매니페스트에서는 패키지 이름과 GitHub Packages의 게시 레지스트리 설정만 달랐고, 버전 `0.1.6`, 공개 ESM·타입 진입점, 런타임 의존성 0개를 확인했습니다.
+
+각 tarball을 서로 다른 임시 프로젝트에 `npm install`하고 잠금 파일에서 설치 이름과 버전을 확인했습니다. 각 패키지 이름으로 가져온 소비자 예제를 DOM 타입 없이 검사한 뒤 실제 Rust v1·v2 서버를 별도 포트에서 띄워 실행했습니다. [설치 및 테스트 절차](../examples/rust/run.sh)
+
+| 게시 대상 | 설치한 후보 | TypeScript 6.0.3·7.0.2 | 실제 Rust 서버 계약 테스트 | 강제 GC 타임아웃 (전송 신호 단독 / 활성 호출자 신호 추가) |
+| --- | --- | --- | --- | --- |
+| npm | `http-json-contract@0.1.6` | 모두 통과 | 110개 통과, 실패·건너뜀 0개 | 1,001 ms / 1,002 ms |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.6` | 모두 통과 | 110개 통과, 실패·건너뜀 0개 | 1,003 ms / 1,001 ms |
+
+두 GC 검사 모두 각 실행에서 강제 GC 24회 뒤 `TIMEOUT`을 반환했습니다. 위 결과는 로컬 tarball 설치 기준입니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

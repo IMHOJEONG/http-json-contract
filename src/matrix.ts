@@ -14,17 +14,26 @@ interface ContractMatrix<S, C> {
 
 type ContractMatrixStatus = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
-export type ContractMatrixResult = ContractMatrixStatus & {
+export interface ContractMatrixPair {
   readonly server: string;
   readonly consumer: string;
-};
+}
 
-/** Run each pair in order, keeping failures alongside the successful results. */
+export type ContractMatrixResult = ContractMatrixStatus & ContractMatrixPair;
+
+/** Run each pair in order. Server names and consumer names must be unique within their own lists. */
 export async function runContractMatrix<S, C>({
   servers,
   consumers,
   check,
 }: ContractMatrix<S, C>): Promise<ContractMatrixResult[]> {
+  if (new Set(servers.map(({ name }) => name)).size !== servers.length) {
+    throw new TypeError("Server names must be unique");
+  }
+  if (new Set(consumers.map(({ name }) => name)).size !== consumers.length) {
+    throw new TypeError("Consumer names must be unique");
+  }
+
   const results: ContractMatrixResult[] = [];
   for (const server of servers) {
     for (const consumer of consumers) {

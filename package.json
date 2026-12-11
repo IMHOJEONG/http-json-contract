@@ -1,6 +1,6 @@
 {
   "name": "http-json-contract",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "description": "HTTP JSON contract testing with your existing TypeScript parser. Includes Rust and GitHub Actions examples.",
   "license": "MIT",
   "keywords": [

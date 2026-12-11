@@ -86,6 +86,43 @@ test("identifies malformed JSON before calling the schema validator", async () =
   assert.equal(validated, false);
 });
 
+test("honors exact allowlisted paths and gives full field omission precedence", async () => {
+  const name = "GET /todos/schema/renamed";
+  await assert.rejects(api.get("/todos/schema/renamed", parsers.Zod), (error) => {
+    const exact = formatContractFailure(name, error, {
+      allowedFieldPaths: ["todos[0].completed", "todos[1].completed"],
+    });
+    assert.deepEqual("fieldPaths" in exact && exact.fieldPaths, ["todos[1].completed"]);
+    const unmatched = formatContractFailure(name, error, { allowedFieldPaths: ["todos[0].completed"] });
+    assert.deepEqual("fieldPaths" in unmatched && unmatched.fieldPaths, []);
+    const hidden = formatContractFailure(name, error, { includeFieldPaths: false, allowedFieldPaths: ["todos[*].completed"] });
+    assert.equal("fieldPaths" in hidden, false);
+    return true;
+  });
+});
+
+test("matches individual numeric indexes in an allowlisted path without treating object keys as indexes", async () => {
+  const parse = parseWithSchema({
+    "~standard": {
+      version: 1,
+      validate: () => ({ issues: [
+        { path: ["teams", 0, "todos", 1, "completed"] },
+        { path: ["teams", 1, "todos", 0, "completed"] },
+        { path: ["flags", "opaque-key-fixture"] },
+        { path: ["teams", "1", "notes"] },
+      ] }),
+    },
+  });
+  await assert.rejects(api.get("/todos/schema/baseline", parse), (error) => {
+    const path = "teams[0].todos[*].completed";
+    const report = formatContractFailure("nested paths", error, {
+      allowedFieldPaths: [path, "flags[*]", "teams[*].notes", path],
+    });
+    assert.deepEqual("fieldPaths" in report && report.fieldPaths, [path]);
+    return true;
+  });
+});
+
 test("preserves async schema transformations and their output type", async () => {
   const parse = parseWithSchema(z.string().transform(async (text) => text.length));
   const size: number = await api.get("/unicode-response", parse);

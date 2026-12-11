@@ -1,6 +1,7 @@
+import type { ContractMatrixPair, ContractMatrixResult } from "./matrix.js";
 import { SchemaJsonSyntaxError, SchemaValidationError } from "./schema.js";
 
-export { runContractMatrix, type ContractMatrixResult } from "./matrix.js";
+export { runContractMatrix, type ContractMatrixPair, type ContractMatrixResult } from "./matrix.js";
 export { parseWithSchema, type JsonContractSchema } from "./schema.js";
 
 export interface JsonContractOptions {
@@ -16,6 +17,7 @@ export interface JsonContractRequest {
   headers?: RequestInit["headers"];
   json?: unknown;
   expectedStatus?: number;
+  signal?: AbortSignal;
 }
 
 export interface JsonContractClient {
@@ -70,6 +72,7 @@ interface FailureDetails {
   contentType?: string | null;
   cause?: unknown;
   phase?: JsonContractFailurePhase;
+  aborted?: true;
 }
 
 export class JsonContractError extends Error {
@@ -81,6 +84,7 @@ export class JsonContractError extends Error {
   readonly status: number | undefined;
   readonly contentType: string | null | undefined;
   readonly phase?: JsonContractFailurePhase;
+  declare readonly aborted?: true;
 
   constructor(
     code: JsonContractErrorCode,
@@ -100,6 +104,7 @@ export class JsonContractError extends Error {
     this.status = details.status;
     this.contentType = details.contentType;
     this.phase = details.phase;
+    if (details.aborted) this.aborted = true;
   }
 }
 
@@ -115,22 +120,182 @@ export type JsonContractFailure =
     readonly status: number | undefined;
     readonly phase?: JsonContractFailurePhase;
     readonly fieldPaths?: readonly string[];
+    readonly aborted?: true;
   };
 
+export interface JsonContractFailureOptions {
+  /** A static route template, such as `/todos/:id`, to display in place of the request path. */
+  readonly pathTemplate?: string;
+  /** Include schema field paths, which can contain keys from the response. Defaults to true. */
+  readonly includeFieldPaths?: boolean;
+  /** Report only these exact paths or paths with numeric indexes written as `[*]`. */
+  readonly allowedFieldPaths?: readonly string[];
+}
+
+function selectFieldPaths(paths: readonly string[], allowed: readonly string[]): string[] {
+  const matchingPaths = new Set(paths);
+  return [...new Set(allowed)].filter((path) => {
+    if (!path.includes("[*]")) return matchingPaths.has(path);
+    const escaped = path.split("[*]").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const pattern = new RegExp(`^${escaped.join(String.raw`\[\d+\]`)}$`);
+    return paths.some((actual) => pattern.test(actual));
+  });
+}
+
+function reportPath(path: string, pathTemplate?: string): string {
+  return (pathTemplate ?? path).split(/[?#]/, 1)[0] ?? "";
+}
+
 /** Return selected fields for reports without copying error messages or causes. */
-export function formatContractFailure(testName: string, error: unknown): JsonContractFailure {
+export function formatContractFailure(
+  testName: string,
+  error: unknown,
+  { pathTemplate, includeFieldPaths = true, allowedFieldPaths }: JsonContractFailureOptions = {},
+): JsonContractFailure {
   if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
+  const paths = includeFieldPaths && error.cause instanceof SchemaValidationError
+    ? error.cause.paths
+    : undefined;
+  const fieldPaths = paths && allowedFieldPaths ? selectFieldPaths(paths, allowedFieldPaths) : paths;
   return {
     testName,
     code: error.code,
     method: error.method,
-    path: error.path.split(/[?#]/, 1)[0] ?? "",
+    path: reportPath(error.path, pathTemplate),
     origin: error.origin,
     expectedStatus: error.expectedStatus,
     status: error.status,
     ...(error.phase === undefined ? {} : { phase: error.phase }),
-    ...(error.cause instanceof SchemaValidationError ? { fieldPaths: error.cause.paths } : {}),
+    ...(fieldPaths === undefined ? {} : { fieldPaths }),
+    ...(error.aborted ? { aborted: true } : {}),
   };
+}
+
+export type JsonContractScenario = {
+  readonly name: string;
+  readonly client: Pick<JsonContractRequestClient, "request" | "requestWithoutBody">;
+  readonly request: JsonContractRequest & { readonly expectedStatus: number };
+  readonly report?: JsonContractFailureOptions;
+} & (
+  | {
+    readonly body: "json";
+    readonly parse: (body: string) => unknown;
+  } & (
+    | { readonly expectedResponseHeaders?: never }
+    | {
+      readonly client: Pick<JsonContractMetadataClient, "requestWithMetadata">;
+      readonly expectedResponseHeaders: Readonly<Record<string, string>>;
+    }
+  )
+  | {
+    readonly body: "empty";
+    readonly parse?: never;
+    readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
+  }
+);
+
+function isFinalHttpStatus(status: number): boolean {
+  return Number.isInteger(status) && status >= 200 && status <= 599;
+}
+
+function prepareExpectedResponseHeaders(input: Readonly<Record<string, string>>): Headers {
+  const headers = new Headers();
+  if (typeof input !== "object" || input === null || Array.isArray(input) || input instanceof Headers) {
+    throw new TypeError("Expected response headers must be a record of names and values");
+  }
+  for (const [name, value] of Object.entries(input)) {
+    if (typeof value !== "string") throw new TypeError("Expected response header values must be strings");
+    try {
+      if (headers.has(name)) throw new TypeError();
+      headers.set(name, value);
+    } catch {
+      throw new TypeError("Expected response headers must have valid, unique names and valid values");
+    }
+  }
+  return headers;
+}
+
+/** Check one HTTP response and throw a formatted failure for the test runner. */
+export async function runContractScenario(scenario: JsonContractScenario): Promise<void> {
+  if (!isFinalHttpStatus(scenario.request.expectedStatus)) {
+    throw new TypeError("A contract scenario requires an explicit HTTP status from 200 through 599");
+  }
+  if (scenario.body !== "json" && scenario.body !== "empty") {
+    throw new TypeError('A contract scenario body must be "json" or "empty"');
+  }
+  if (scenario.body === "json" && typeof scenario.parse !== "function") {
+    throw new TypeError("A JSON contract scenario requires a parser");
+  }
+  if (scenario.body === "empty" && scenario.parse !== undefined) {
+    throw new TypeError("An empty-body contract scenario cannot have a parser");
+  }
+  const expectedHeaders = scenario.expectedResponseHeaders === undefined
+    ? undefined
+    : prepareExpectedResponseHeaders(scenario.expectedResponseHeaders);
+  if (scenario.body === "json" && scenario.expectedResponseHeaders !== undefined &&
+      typeof scenario.client.requestWithMetadata !== "function") {
+    throw new TypeError("A JSON scenario with expected response headers requires requestWithMetadata");
+  }
+
+  let response: JsonContractResponseMetadata;
+  try {
+    if (scenario.body === "empty") {
+      response = await scenario.client.requestWithoutBody(scenario.request);
+    } else if (scenario.expectedResponseHeaders !== undefined) {
+      response = await scenario.client.requestWithMetadata(scenario.request, scenario.parse);
+    } else {
+      await scenario.client.request(scenario.request, scenario.parse);
+      return;
+    }
+  } catch (error) {
+    throw new Error(JSON.stringify(formatContractFailure(scenario.name, error, scenario.report)));
+  }
+
+  if (expectedHeaders === undefined) return;
+  for (const [headerName, expected] of expectedHeaders) {
+    const actual = response.headers.get(headerName);
+    if (actual === expected) continue;
+    throw new Error(JSON.stringify({
+      testName: scenario.name,
+      code: actual === null ? "MISSING_RESPONSE_HEADER" : "UNEXPECTED_RESPONSE_HEADER",
+      method: scenario.request.method ?? "GET",
+      path: reportPath(scenario.request.path, scenario.report?.pathTemplate),
+      expectedStatus: scenario.request.expectedStatus,
+      status: response.status,
+      headerName,
+    }));
+  }
+}
+
+export type RequiredContractPairFailure = ContractMatrixPair & (
+  | { readonly kind: "missing" }
+  | { readonly kind: "ambiguous" }
+  | { readonly kind: "failed"; readonly failure: JsonContractFailure }
+);
+
+/** Report missing, ambiguous, and failed required pairs in the requested order. */
+export function checkRequiredContractPairs(
+  results: readonly ContractMatrixResult[],
+  required: readonly ContractMatrixPair[],
+  options?: JsonContractFailureOptions,
+): RequiredContractPairFailure[] {
+  if (results.some(({ ok }) => typeof ok !== "boolean")) {
+    throw new TypeError("Contract matrix result ok must be a boolean");
+  }
+
+  const failures: RequiredContractPairFailure[] = [];
+  for (const { server, consumer } of required) {
+    const [result, duplicate] = results.filter((item) => item.server === server && item.consumer === consumer);
+    if (!result) {
+      failures.push({ server, consumer, kind: "missing" });
+    } else if (duplicate) {
+      failures.push({ server, consumer, kind: "ambiguous" });
+    } else if (!result.ok) {
+      const failure = formatContractFailure(`${server} × ${consumer}`, result.error, options);
+      failures.push({ server, consumer, kind: "failed", failure });
+    }
+  }
+  return failures;
 }
 
 const httpToken = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
@@ -174,37 +339,81 @@ function validateTimeout(name: string, value: number): void {
 
 class ParserTimeoutError extends Error {}
 
+class ParserCancelledError extends Error {
+  constructor(signal: AbortSignal) {
+    super("request was cancelled", { cause: signal.reason });
+  }
+}
+
 async function parseResponse<T>(
   parse: (body: string) => T | Promise<T>,
   body: string,
   timeoutMs: number | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<T> {
-  if (timeoutMs === undefined) return parse(body);
+  if (signal?.aborted) throw new ParserCancelledError(signal);
+  if (timeoutMs === undefined && signal === undefined) return parse(body);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
-  });
+  let onAbort: (() => void) | undefined;
+  const interruptions: Promise<never>[] = [];
+  if (signal !== undefined) {
+    interruptions.push(new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new ParserCancelledError(signal));
+      signal.addEventListener("abort", onAbort, { once: true });
+    }));
+  }
+  if (timeoutMs !== undefined) {
+    interruptions.push(new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
+    }));
+  }
   try {
-    return await Promise.race([parse(body), deadline]);
+    const parsed = Promise.resolve().then(() => {
+      if (signal?.aborted) throw new ParserCancelledError(signal);
+      return parse(body);
+    });
+    return await Promise.race([parsed, ...interruptions]);
   } finally {
     clearTimeout(timer);
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
   }
+}
+
+interface RequestSignals {
+  readonly signal: AbortSignal;
+  readonly timeout: AbortSignal;
+  abortSource?: "timeout" | "caller";
+}
+
+function requestError(
+  signals: RequestSignals,
+  details: FailureDetails,
+  cause: unknown,
+  code: "REQUEST_FAILED" | "RESPONSE_BODY_ERROR",
+  message: string,
+): JsonContractError {
+  if (!signals.signal.aborted) return new JsonContractError(code, message, { ...details, cause });
+  const timedOut = signals.abortSource === undefined
+    ? signals.timeout.aborted && signals.signal.reason === signals.timeout.reason
+    : signals.abortSource === "timeout";
+  if (timedOut) {
+    return new JsonContractError("TIMEOUT", "request timed out", { ...details, cause });
+  }
+  return new JsonContractError("REQUEST_FAILED", "request was cancelled", {
+    ...details, cause, aborted: true,
+  });
 }
 
 async function readResponseBody<T>(
   read: () => Promise<T>,
-  signal: AbortSignal,
+  signals: RequestSignals,
   details: FailureDetails,
 ): Promise<T> {
   try {
     return await read();
   } catch (cause) {
-    throw new JsonContractError(
-      signal.aborted ? "TIMEOUT" : "RESPONSE_BODY_ERROR",
-      signal.aborted ? "request timed out" : "could not read the response body",
-      { ...details, cause },
-    );
+    throw requestError(signals, details, cause, "RESPONSE_BODY_ERROR", "could not read the response body");
   }
 }
 
@@ -215,7 +424,8 @@ async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> 
       const chunk = await reader.read();
       if (chunk.done) return false;
       if (chunk.value.byteLength > 0) {
-        await reader.cancel().catch(() => {});
+        // A cloned response can keep the cancellation promise pending.
+        void reader.cancel().catch(() => {});
         return true;
       }
     }
@@ -227,7 +437,7 @@ async function hasBodyBytes(body: ReadableStream<Uint8Array>): Promise<boolean> 
 async function readLimitedResponseBody(
   body: ReadableStream<Uint8Array> | null,
   maxResponseBytes: number,
-  signal: AbortSignal,
+  signals: RequestSignals,
   details: FailureDetails,
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (!body) return new Uint8Array();
@@ -237,7 +447,7 @@ async function readLimitedResponseBody(
   let byteLength = 0;
   try {
     for (;;) {
-      const chunk = await readResponseBody(() => reader.read(), signal, details);
+      const chunk = await readResponseBody(() => reader.read(), signals, details);
       if (chunk.done) break;
 
       byteLength += chunk.value.byteLength;
@@ -294,6 +504,7 @@ export function createJsonContractClient({
     headers: inputHeaders,
     json,
     expectedStatus = 200,
+    signal: callerSignal,
   }: JsonContractRequest) {
     const url = new URL(path, base);
     if (
@@ -314,11 +525,7 @@ export function createJsonContractClient({
       origin: url.origin,
       expectedStatus,
     };
-    if (
-      !Number.isInteger(expectedStatus) ||
-      expectedStatus < 200 ||
-      expectedStatus > 599
-    ) {
+    if (!isFinalHttpStatus(expectedStatus)) {
       throw new JsonContractError(
         "INVALID_REQUEST",
         "expectedStatus must be an integer between 200 and 599",
@@ -326,7 +533,18 @@ export function createJsonContractClient({
       );
     }
 
-    const signal = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = callerSignal === undefined ? timeout : AbortSignal.any([callerSignal, timeout]);
+    const signals: RequestSignals = { signal, timeout };
+    if (signal.aborted) {
+      throw requestError(signals, requestDetails, signal.reason, "REQUEST_FAILED", "request failed");
+    }
+    if (callerSignal !== undefined) {
+      // Record the source at the abort event, before a second signal can affect the reason observed downstream.
+      signal.addEventListener("abort", () => {
+        signals.abortSource = timeout.aborted && signal.reason === timeout.reason ? "timeout" : "caller";
+      }, { once: true });
+    }
     let httpRequest: Request;
     try {
       const headers = new Headers(inputHeaders);
@@ -360,21 +578,18 @@ export function createJsonContractClient({
     requestDetails.method = httpRequest.method;
     let response: Response;
     try {
+      signal.throwIfAborted();
       // Passing the original signal preserves abort propagation when Fetch copies the request.
       response = await fetch(httpRequest, { signal });
     } catch (cause) {
-      throw new JsonContractError(
-        signal.aborted ? "TIMEOUT" : "REQUEST_FAILED",
-        signal.aborted ? "request timed out" : "request failed",
-        { ...requestDetails, cause },
-      );
+      throw requestError(signals, requestDetails, cause, "REQUEST_FAILED", "request failed");
     }
 
     const { status } = response;
     const contentType = response.headers.get("content-type");
     const responseDetails = { ...requestDetails, status, contentType };
     if (status !== expectedStatus) {
-      await response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch(() => {});
       throw new JsonContractError(
         "UNEXPECTED_STATUS",
         `expected HTTP ${expectedStatus}, received ${status}`,
@@ -382,17 +597,17 @@ export function createJsonContractClient({
       );
     }
 
-    return { response, signal, responseDetails };
+    return { response, signals, responseDetails };
   }
 
   const requestWithMetadata: JsonContractMetadataClient["requestWithMetadata"] = async (
     options,
     parse,
   ) => {
-    const { response, signal, responseDetails } = await send(options);
+    const { response, signals, responseDetails } = await send(options);
     const { contentType } = responseDetails;
     if (!isJsonContentType(contentType)) {
-      await response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch(() => {});
       throw new JsonContractError(
         "UNEXPECTED_CONTENT_TYPE",
         `expected JSON, received ${contentType ?? "no content type"}`,
@@ -404,13 +619,13 @@ export function createJsonContractClient({
       maxResponseBytes === undefined
         ? await readResponseBody(
             () => response.arrayBuffer(),
-            signal,
+            signals,
             responseDetails,
           )
         : await readLimitedResponseBody(
             response.body,
             maxResponseBytes,
-            signal,
+            signals,
             responseDetails,
           );
 
@@ -426,9 +641,14 @@ export function createJsonContractClient({
     }
 
     try {
-      const data = await parseResponse(parse, raw, parserTimeoutMs);
+      const data = await parseResponse(parse, raw, parserTimeoutMs, options.signal);
       return { data, status: response.status, headers: response.headers };
     } catch (cause) {
+      if (cause instanceof ParserCancelledError) {
+        throw new JsonContractError("REQUEST_FAILED", cause.message, {
+          ...responseDetails, cause: cause.cause, phase: "parser", aborted: true,
+        });
+      }
       if (cause instanceof ParserTimeoutError) {
         throw new JsonContractError("TIMEOUT", cause.message, {
           ...responseDetails, cause, phase: "parser",
@@ -456,11 +676,11 @@ export function createJsonContractClient({
     request,
     requestWithMetadata,
     async requestWithoutBody(options) {
-      const { response, signal, responseDetails } = await send(options);
+      const { response, signals, responseDetails } = await send(options);
       const body = response.body;
       if (
         body &&
-        (await readResponseBody(() => hasBodyBytes(body), signal, responseDetails))
+        (await readResponseBody(() => hasBodyBytes(body), signals, responseDetails))
       ) {
         throw new JsonContractError(
           "UNEXPECTED_RESPONSE_BODY",

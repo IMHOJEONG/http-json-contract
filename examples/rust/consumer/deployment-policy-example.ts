@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, formatContractFailure, runContractMatrix } from "http-json-contract";
+import {
+  checkRequiredContractPairs,
+  createJsonContractClient,
+  runContractMatrix,
+  type ContractMatrixPair,
+} from "http-json-contract";
 import { parsePreferences, parsePreferencesV2 } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -26,21 +31,15 @@ test("all required deployment combinations pass", async () => {
     },
   });
 
-  const required: [server: string, consumer: string][] = [
-    ["Rust v1", "TypeScript v1"],
-    ["Rust v2", "TypeScript v1"],
-    ["Rust v2", "TypeScript v2"],
+  const required: ContractMatrixPair[] = [
+    { server: "Rust v1", consumer: "TypeScript v1" },
+    { server: "Rust v2", consumer: "TypeScript v1" },
+    { server: "Rust v2", consumer: "TypeScript v2" },
   ];
   if (process.env.REQUIRE_SERVER_ROLLBACK === "1") {
-    required.push(["Rust v1", "TypeScript v2"]);
+    required.push({ server: "Rust v1", consumer: "TypeScript v2" });
   }
 
-  const failures: string[] = [];
-  for (const [server, consumer] of required) {
-    const name = `GET /preferences (${server} × ${consumer})`;
-    const result = results.find((item) => item.server === server && item.consumer === consumer);
-    assert.ok(result, `Missing result for ${name}`);
-    if (!result.ok) failures.push(JSON.stringify(formatContractFailure(name, result.error)));
-  }
-  if (failures.length > 0) throw new Error(failures.join("\n"));
+  const failures = checkRequiredContractPairs(results, required, { pathTemplate: "/preferences" });
+  assert.equal(failures.length, 0, JSON.stringify(failures));
 });

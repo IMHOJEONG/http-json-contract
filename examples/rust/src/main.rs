@@ -2,13 +2,16 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{Path, Query},
-    http::{HeaderMap, HeaderValue, StatusCode, header::CONTENT_TYPE},
+    http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
-use std::{convert::Infallible, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 #[cfg(feature = "browser-demo")]
 mod browser;
@@ -42,6 +45,25 @@ async fn documents() -> impl IntoResponse {
             },
         ]),
     )
+}
+
+const DOCUMENT_IDS: [u64; 3] = [
+    9_007_199_254_740_991,
+    9_007_199_254_740_992,
+    9_007_199_254_740_993,
+];
+
+#[derive(Serialize)]
+struct DocumentId<T> {
+    id: T,
+}
+
+async fn document_ids() -> impl IntoResponse {
+    Json(DOCUMENT_IDS.map(|id| DocumentId { id: id.to_string() }))
+}
+
+async fn numeric_document_ids() -> impl IntoResponse {
+    Json(DOCUMENT_IDS.map(|id| DocumentId { id }))
 }
 
 async fn delete_document() -> impl IntoResponse {
@@ -151,6 +173,27 @@ async fn unavailable_todos(Query(query): Query<TodosQuery>) -> StatusCode {
 }
 
 #[derive(Serialize)]
+struct AuthenticatedTodo {
+    id: String,
+    completed: bool,
+}
+
+async fn authenticated_todo(Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        != Some("Bearer auth-contract-example-token")
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(AuthenticatedTodo {
+        id,
+        completed: false,
+    })
+    .into_response()
+}
+
+#[derive(Serialize)]
 #[serde(untagged)]
 enum Completion {
     Boolean(bool),
@@ -173,7 +216,24 @@ struct SchemaTodos {
     todos: [SchemaTodo; 2],
 }
 
+#[derive(Serialize)]
+struct SchemaReportFixture {
+    flags: BTreeMap<&'static str, &'static str>,
+    todos: [BTreeMap<&'static str, &'static str>; 2],
+}
+
 async fn schema_todos(Path(example): Path<String>) -> Response {
+    if example == "record-report-fixture" {
+        return Json(SchemaReportFixture {
+            flags: BTreeMap::from([("schemaLogDynamicKeyFixture", "schema-log-body-fixture")]),
+            todos: [
+                BTreeMap::from([("completed", "invalid")]),
+                BTreeMap::from([("completed", "invalid")]),
+            ],
+        })
+        .into_response();
+    }
+
     let (completed, is_completed, priority) = match example.as_str() {
         "baseline" => (Some(Completion::Boolean(false)), None, None),
         "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
@@ -238,6 +298,7 @@ async fn content_type_response(Path(example): Path<String>) -> Response {
 #[derive(Deserialize)]
 struct CreatePreferencesQuery {
     omit_location: Option<bool>,
+    location_with_query: Option<bool>,
 }
 
 async fn create_preferences(
@@ -262,11 +323,20 @@ async fn create_preferences(
 
     let mut response = (StatusCode::CREATED, Json(preferences)).into_response();
     if query.omit_location != Some(true) {
+        let location = if query.location_with_query == Some(true) {
+            "/preferences?token=fixture-actual-location-value"
+        } else {
+            "/preferences"
+        };
         response
             .headers_mut()
-            .insert("location", HeaderValue::from_static("/preferences"));
+            .insert("location", HeaderValue::from_static(location));
     }
     response
+}
+
+fn stalled_body() -> Body {
+    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>())
 }
 
 #[tokio::main]
@@ -283,6 +353,8 @@ async fn main() -> std::io::Result<()> {
     };
     let app = Router::new()
         .route("/documents", get(documents))
+        .route("/documents/ids", get(document_ids))
+        .route("/documents/ids/numeric", get(numeric_document_ids))
         .route(
             "/documents/42",
             delete(delete_document).patch(patch_document),
@@ -292,6 +364,7 @@ async fn main() -> std::io::Result<()> {
         .route("/v2/preferences", get(preferences_v2))
         .route("/health", get(|| async { "ok" }))
         .route("/todos", get(unavailable_todos))
+        .route("/todos/{id}", get(authenticated_todo))
         .route("/todos/schema/{example}", get(schema_todos))
         .route("/content-type/{example}", get(content_type_response))
         .route(
@@ -364,12 +437,15 @@ async fn main() -> std::io::Result<()> {
         )
         .route(
             "/stalled-response",
-            get(|| async {
-                (
-                    [("content-type", "application/json")],
-                    Body::from_stream(stream::pending::<Result<&'static str, Infallible>>()),
-                )
-            }),
+            get(|| async { ([("content-type", "application/json")], stalled_body()) }),
+        )
+        .route(
+            "/stalled-status",
+            get(|| async { (StatusCode::BAD_GATEWAY, stalled_body()) }),
+        )
+        .route(
+            "/stalled-media-type",
+            get(|| async { ([("content-type", "text/plain")], stalled_body()) }),
         )
         .route(
             "/delayed-response",

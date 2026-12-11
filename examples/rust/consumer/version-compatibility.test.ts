@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, JsonContractError, runContractMatrix } from "http-json-contract";
+import {
+  checkRequiredContractPairs,
+  createJsonContractClient,
+  JsonContractError,
+  runContractMatrix,
+} from "http-json-contract";
 import { parsePreferences, parsePreferencesV2 } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -80,6 +85,83 @@ test("runs all four deployment combinations and keeps the failed pair", async ()
   assert.ok(failed.error instanceof JsonContractError);
   assert.equal(failed.error.code, "PARSER_ERROR");
   assert.equal(failed.error.origin, new URL(baseUrl).origin);
+});
+
+const namedVersions = [{ name: "v1", value: 1 }, { name: "v2", value: 2 }] as const;
+const duplicateNames = [namedVersions[0], { name: "v1", value: 2 }] as const;
+
+for (const { servers, consumers, axis } of [
+  { servers: duplicateNames, consumers: namedVersions, axis: "Server" },
+  { servers: namedVersions, consumers: duplicateNames, axis: "Consumer" },
+]) {
+  test(`rejects duplicate ${axis.toLowerCase()} names before checking any deployment pair`, async () => {
+    let checkCount = 0;
+    await assert.rejects(runContractMatrix({
+      servers,
+      consumers,
+      check() { checkCount += 1; },
+    }), { name: "TypeError", message: `${axis} names must be unique` });
+    assert.equal(checkCount, 0);
+  });
+}
+
+test("allows the same labels on the server and consumer axes", async () => {
+  const results = await runContractMatrix({
+    servers: namedVersions,
+    consumers: namedVersions,
+    check() {},
+  });
+  assert.deepEqual(results.map(({ server, consumer, ok }) => [server, consumer, ok]), [
+    ["v1", "v1", true],
+    ["v1", "v2", true],
+    ["v2", "v1", true],
+    ["v2", "v2", true],
+  ]);
+});
+
+test("reports missing and failed required pairs without including optional failures or raw errors", () => {
+  const rawError = new Error("raw response fixture");
+  const failures = checkRequiredContractPairs([
+    { server: "v1", consumer: "old", ok: true },
+    { server: "v1", consumer: "new", ok: false, error: rawError },
+    { server: "shadow", consumer: "old", ok: false, error: rawError },
+  ], [
+    { server: "v1", consumer: "old" },
+    { server: "v2", consumer: "new" },
+    { server: "v1", consumer: "new" },
+  ]);
+  assert.deepEqual(failures, [
+    { server: "v2", consumer: "new", kind: "missing" },
+    { server: "v1", consumer: "new", kind: "failed", failure: {
+      testName: "v1 × new",
+      code: "UNKNOWN_ERROR",
+    } },
+  ]);
+});
+
+test("reports conflicting results for a required pair regardless of their order", () => {
+  const pair = { server: "stable", consumer: "current" };
+  const pass = { ...pair, ok: true } as const;
+  const fail = { ...pair, ok: false, error: new Error("synthetic response") } as const;
+
+  assert.deepEqual(checkRequiredContractPairs([pass, fail], [pair]), [{ ...pair, kind: "ambiguous" }]);
+  assert.deepEqual(checkRequiredContractPairs([fail, pass], [pair]), [{ ...pair, kind: "ambiguous" }]);
+  assert.deepEqual(checkRequiredContractPairs([pass, pass], [pair]), [{ ...pair, kind: "ambiguous" }]);
+});
+
+test("validates the boolean status of matrix results restored from JSON", () => {
+  const pair = { server: "stable", consumer: "current" };
+  const readResult = (ok?: unknown) => JSON.parse(JSON.stringify([{ ...pair, ok }]));
+
+  assert.deepEqual(checkRequiredContractPairs(readResult(true), [pair]), []);
+  assert.deepEqual(checkRequiredContractPairs(readResult(false), [pair]), [{
+    ...pair, kind: "failed", failure: { testName: "stable × current", code: "UNKNOWN_ERROR" },
+  }]);
+  for (const invalid of ["false", 0, null, undefined]) {
+    assert.throws(() => checkRequiredContractPairs(readResult(invalid), [pair]), {
+      name: "TypeError", message: "Contract matrix result ok must be a boolean",
+    });
+  }
 });
 
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {

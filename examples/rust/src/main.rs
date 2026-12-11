@@ -298,6 +298,7 @@ async fn content_type_response(Path(example): Path<String>) -> Response {
 #[derive(Deserialize)]
 struct CreatePreferencesQuery {
     omit_location: Option<bool>,
+    location_with_query: Option<bool>,
 }
 
 async fn create_preferences(
@@ -322,9 +323,14 @@ async fn create_preferences(
 
     let mut response = (StatusCode::CREATED, Json(preferences)).into_response();
     if query.omit_location != Some(true) {
+        let location = if query.location_with_query == Some(true) {
+            "/preferences?token=fixture-actual-location-value"
+        } else {
+            "/preferences"
+        };
         response
             .headers_mut()
-            .insert("location", HeaderValue::from_static("/preferences"));
+            .insert("location", HeaderValue::from_static(location));
     }
     response
 }

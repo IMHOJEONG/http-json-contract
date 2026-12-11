@@ -389,14 +389,14 @@ macOS arm64의 Node.js 22.18.0·24.22.1·26.8.1 npm용 설치본과 Node.js 24.2
 
 Node.js 26의 세 CI 잡에서 로컬의 190.502초 지연은 재현되지 않았습니다. macOS의 Node.js 26.8.1에서 호출자 신호를 추가한 별도 확인도 3회 수행했습니다. 호출자 신호를 활성 상태로 둔 채 실제 Rust 응답 본문을 기다렸을 때 GC 24회 후 각각 1,007 ms, 1,001 ms, 1,001 ms에 `TIMEOUT`을 반환했습니다. [CI의 GC 회귀 테스트](../examples/rust/consumer/request.test.ts)
 
-### 추가 개선 후보
+### v0.1.6 후속 개선과 회귀 검증
 
-| 우선순위 | 확인한 동작 | 다음 완료 기준 |
+| 우선순위 | 변경 | 검증 |
 | --- | --- | --- |
-| P0 | JavaScript에서 외부 매트릭스 결과에 `ok: "false"`를 넣으면 필수 조합을 통과 처리합니다. | 결과 병합 경계에서 불리언을 검사하고 잘못된 결과를 거부합니다. JSON에서 읽어온 `false`, `"false"`, 누락값을 각각 검사합니다. [필수 조합 판정](../src/index.ts) |
-| P1 | Rust가 같은 `201`과 JSON에서 `Location`만 빼면 `runContractScenario()`가 통과합니다. `requestWithMetadata()`에서 헤더를 직접 단언하면 잡을 수 있습니다. | 시나리오에서 기대 헤더를 선택적으로 검증합니다. 누락과 값 변경을 구분하고, 실패 리포트에는 헤더 이름만 남겨 `Location` 쿼리와 인증 관련 값을 공개하지 않습니다. [기존 헤더 계약 테스트](../examples/rust/consumer/request.test.ts) |
-| P1 | 응답을 받은 뒤 비동기 파서가 실행 중이면 호출자 취소 후에도 요청이 대기하고, 파서가 나중에 성공하면 그대로 성공합니다. | 호출자 취소 시 결과 대기를 종료하는 동작을 설계하고, 응답 읽기 제한과 파서 대기 제한을 구분합니다. 취소 후 파서의 늦은 성공·실패를 각각 검사합니다. [기존 파서 제한 테스트](../examples/rust/consumer/request.test.ts) |
-| P2 | 현재 CI의 강제 GC 회귀는 호출자 신호 없이 실행합니다. 복합 신호 검증은 위 macOS 확인에서 통과했습니다. | 활성 호출자 신호가 있는 상태에서도 실제 Rust 본문에서 1초 타임아웃이 동작하는 검사를 세 OS에 추가합니다. |
+| P0 | 필수 배포 조합을 판정하기 전에 입력 결과의 `ok`가 불리언인지 검사합니다. | JSON에서 복원한 `true`는 성공, `false`는 `failed`입니다. 문자열 `"false"`, 숫자 `0`, `null`, 누락된 값은 `TypeError`로 거부합니다. [필수 조합 회귀 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
+| P1 | `runContractScenario()`의 `expectedResponseHeaders`로 JSON과 빈 응답의 헤더를 검사합니다. | Rust의 `201` JSON과 `HEAD`가 기대 헤더를 보내면 통과합니다. `Location` 누락과 값 변경은 각각 `MISSING_RESPONSE_HEADER`, `UNEXPECTED_RESPONSE_HEADER`로 구분하고, 시나리오 오류에는 실제 값·기대 값·요청 쿼리가 들어가지 않습니다. 잘못된 헤더 설정은 요청 전에 거부합니다. 기존 `JsonContractErrorCode`를 빠짐없이 처리하는 소비자의 타입 검사도 유지했습니다. [시나리오 회귀 테스트](../examples/rust/consumer/scenario.test.ts) |
+| P1 | 응답을 다 읽은 뒤에도 호출자 신호로 파서 결과 대기를 취소할 수 있습니다. | `REQUEST_FAILED`, `aborted: true`, `phase: "parser"`를 확인했습니다. 취소 뒤 파서의 늦은 성공·실패, 별도 파서 제한 시간, 본문 읽기 제한과의 분리도 확인했습니다. [파서 취소 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts) |
+| P2 | 강제 GC 타임아웃 검사를 전송 제한 신호 단독과 활성 호출자 신호가 함께 있는 경우에 각각 실행합니다. | 실제 Rust 서버가 헤더를 먼저 보내고 본문을 지연할 때 두 경우 모두 `200`을 받은 상태로 1초 부근에 `TIMEOUT`을 반환하는지 확인합니다. [강제 GC 회귀 테스트](../examples/rust/consumer/request.test.ts) |
 
 ## 갱신 방법
 

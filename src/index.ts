@@ -142,6 +142,10 @@ function selectFieldPaths(paths: readonly string[], allowed: readonly string[]):
   });
 }
 
+function reportPath(path: string, pathTemplate?: string): string {
+  return (pathTemplate ?? path).split(/[?#]/, 1)[0] ?? "";
+}
+
 /** Return selected fields for reports without copying error messages or causes. */
 export function formatContractFailure(
   testName: string,
@@ -157,7 +161,7 @@ export function formatContractFailure(
     testName,
     code: error.code,
     method: error.method,
-    path: (pathTemplate ?? error.path).split(/[?#]/, 1)[0] ?? "",
+    path: reportPath(error.path, pathTemplate),
     origin: error.origin,
     expectedStatus: error.expectedStatus,
     status: error.status,
@@ -173,12 +177,42 @@ export type JsonContractScenario = {
   readonly request: JsonContractRequest & { readonly expectedStatus: number };
   readonly report?: JsonContractFailureOptions;
 } & (
-  | { readonly body: "json"; readonly parse: (body: string) => unknown }
-  | { readonly body: "empty"; readonly parse?: never }
+  | {
+    readonly body: "json";
+    readonly parse: (body: string) => unknown;
+  } & (
+    | { readonly expectedResponseHeaders?: never }
+    | {
+      readonly client: Pick<JsonContractMetadataClient, "requestWithMetadata">;
+      readonly expectedResponseHeaders: Readonly<Record<string, string>>;
+    }
+  )
+  | {
+    readonly body: "empty";
+    readonly parse?: never;
+    readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
+  }
 );
 
 function isFinalHttpStatus(status: number): boolean {
   return Number.isInteger(status) && status >= 200 && status <= 599;
+}
+
+function prepareExpectedResponseHeaders(input: Readonly<Record<string, string>>): Headers {
+  const headers = new Headers();
+  if (typeof input !== "object" || input === null || Array.isArray(input) || input instanceof Headers) {
+    throw new TypeError("Expected response headers must be a record of names and values");
+  }
+  for (const [name, value] of Object.entries(input)) {
+    if (typeof value !== "string") throw new TypeError("Expected response header values must be strings");
+    try {
+      if (headers.has(name)) throw new TypeError();
+      headers.set(name, value);
+    } catch {
+      throw new TypeError("Expected response headers must have valid, unique names and valid values");
+    }
+  }
+  return headers;
 }
 
 /** Check one HTTP response and throw a formatted failure for the test runner. */
@@ -195,14 +229,41 @@ export async function runContractScenario(scenario: JsonContractScenario): Promi
   if (scenario.body === "empty" && scenario.parse !== undefined) {
     throw new TypeError("An empty-body contract scenario cannot have a parser");
   }
+  const expectedHeaders = scenario.expectedResponseHeaders === undefined
+    ? undefined
+    : prepareExpectedResponseHeaders(scenario.expectedResponseHeaders);
+  if (scenario.body === "json" && scenario.expectedResponseHeaders !== undefined &&
+      typeof scenario.client.requestWithMetadata !== "function") {
+    throw new TypeError("A JSON scenario with expected response headers requires requestWithMetadata");
+  }
+
+  let response: JsonContractResponseMetadata;
   try {
     if (scenario.body === "empty") {
-      await scenario.client.requestWithoutBody(scenario.request);
+      response = await scenario.client.requestWithoutBody(scenario.request);
+    } else if (scenario.expectedResponseHeaders !== undefined) {
+      response = await scenario.client.requestWithMetadata(scenario.request, scenario.parse);
     } else {
       await scenario.client.request(scenario.request, scenario.parse);
+      return;
     }
   } catch (error) {
     throw new Error(JSON.stringify(formatContractFailure(scenario.name, error, scenario.report)));
+  }
+
+  if (expectedHeaders === undefined) return;
+  for (const [headerName, expected] of expectedHeaders) {
+    const actual = response.headers.get(headerName);
+    if (actual === expected) continue;
+    throw new Error(JSON.stringify({
+      testName: scenario.name,
+      code: actual === null ? "MISSING_RESPONSE_HEADER" : "UNEXPECTED_RESPONSE_HEADER",
+      method: scenario.request.method ?? "GET",
+      path: reportPath(scenario.request.path, scenario.report?.pathTemplate),
+      expectedStatus: scenario.request.expectedStatus,
+      status: response.status,
+      headerName,
+    }));
   }
 }
 
@@ -218,6 +279,10 @@ export function checkRequiredContractPairs(
   required: readonly ContractMatrixPair[],
   options?: JsonContractFailureOptions,
 ): RequiredContractPairFailure[] {
+  if (results.some(({ ok }) => typeof ok !== "boolean")) {
+    throw new TypeError("Contract matrix result ok must be a boolean");
+  }
+
   const failures: RequiredContractPairFailure[] = [];
   for (const { server, consumer } of required) {
     const [result, duplicate] = results.filter((item) => item.server === server && item.consumer === consumer);
@@ -274,21 +339,44 @@ function validateTimeout(name: string, value: number): void {
 
 class ParserTimeoutError extends Error {}
 
+class ParserCancelledError extends Error {
+  constructor(signal: AbortSignal) {
+    super("request was cancelled", { cause: signal.reason });
+  }
+}
+
 async function parseResponse<T>(
   parse: (body: string) => T | Promise<T>,
   body: string,
   timeoutMs: number | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<T> {
-  if (timeoutMs === undefined) return parse(body);
+  if (signal?.aborted) throw new ParserCancelledError(signal);
+  if (timeoutMs === undefined && signal === undefined) return parse(body);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
-  });
+  let onAbort: (() => void) | undefined;
+  const interruptions: Promise<never>[] = [];
+  if (signal !== undefined) {
+    interruptions.push(new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new ParserCancelledError(signal));
+      signal.addEventListener("abort", onAbort, { once: true });
+    }));
+  }
+  if (timeoutMs !== undefined) {
+    interruptions.push(new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
+    }));
+  }
   try {
-    return await Promise.race([parse(body), deadline]);
+    const parsed = Promise.resolve().then(() => {
+      if (signal?.aborted) throw new ParserCancelledError(signal);
+      return parse(body);
+    });
+    return await Promise.race([parsed, ...interruptions]);
   } finally {
     clearTimeout(timer);
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -553,9 +641,14 @@ export function createJsonContractClient({
     }
 
     try {
-      const data = await parseResponse(parse, raw, parserTimeoutMs);
+      const data = await parseResponse(parse, raw, parserTimeoutMs, options.signal);
       return { data, status: response.status, headers: response.headers };
     } catch (cause) {
+      if (cause instanceof ParserCancelledError) {
+        throw new JsonContractError("REQUEST_FAILED", cause.message, {
+          ...responseDetails, cause: cause.cause, phase: "parser", aborted: true,
+        });
+      }
       if (cause instanceof ParserTimeoutError) {
         throw new JsonContractError("TIMEOUT", cause.message, {
           ...responseDetails, cause, phase: "parser",

@@ -285,7 +285,7 @@ try {
 | 코드 | 의미 |
 | --- | --- |
 | `INVALID_REQUEST` | 요청 구성 또는 JSON 직렬화 실패 |
-| `REQUEST_FAILED` | 네트워크나 전송 실패 |
+| `REQUEST_FAILED` | 네트워크나 전송 실패, 또는 호출자의 요청 취소 |
 | `TIMEOUT` | 요청, 응답 본문 읽기, 또는 설정한 파서 대기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 단일 JSON 미디어 타입을 확인할 수 없음. 중복 헤더 포함 |
@@ -296,11 +296,11 @@ try {
 
 `timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
 
-v0.1.6부터 요청 옵션의 `signal`에 호출자의 `AbortSignal`을 넘길 수 있습니다. 이미 취소된 요청은 본문을 직렬화하거나 전송하기 전에 중단합니다. 호출자가 헤더를 기다리거나 본문을 읽는 중에 취소하면 `REQUEST_FAILED`와 `aborted: true`를 기록합니다. 클라이언트의 대기 시간이 먼저 지나면 `TIMEOUT`을 기록합니다. 두 신호가 모두 끝난 경우에는 최초 취소 신호로 분류합니다. [취소 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
+v0.1.6부터 요청 옵션의 `signal`에 호출자의 `AbortSignal`을 넘길 수 있습니다. 이미 취소된 요청은 본문을 직렬화하거나 전송하기 전에 중단합니다. 호출자가 헤더를 기다리거나 본문을 읽는 중에 취소하면 `REQUEST_FAILED`와 `aborted: true`를 기록합니다. 클라이언트의 응답 읽기 제한이 먼저 지나면 `TIMEOUT`을 기록합니다. 파서 결과를 기다리는 중에 호출자가 취소하면 `REQUEST_FAILED`, `aborted: true`, `phase: "parser"`를 기록하며, 이미 실행 중인 파서가 나중에 성공하거나 실패해도 반환한 결과는 바뀌지 않습니다. [취소 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
 
 상태 또는 콘텐츠 타입이 다르거나 빈 응답에서 본문 바이트를 읽었다면, 스트림 취소를 시작한 뒤 해당 계약 오류를 반환합니다. 읽지 않은 복제 응답 때문에 취소가 대기 중이어도 오류를 받을 수 있습니다. [복제 응답 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
 
-파서 결과를 기다리는 시간을 제한하려면 `createJsonContractClient({ baseUrl, parserTimeoutMs: 500 })`을 사용합니다. 본문을 읽고 디코딩한 뒤 파서 호출 시점부터 밀리초를 셉니다. 시간 제한을 넘으면 상태 코드와 함께 `TIMEOUT`, `phase: "parser"`를 기록합니다. 옵션을 생략하면 파서에는 별도 대기 제한이 적용되지 않습니다. 이 옵션은 라이브러리가 결과를 기다리는 시간을 제한하므로, 동기 작업을 중단하거나 실행 중인 비동기 작업을 취소하려면 파서에서 별도로 처리해야 합니다.
+파서 결과를 기다리는 시간을 제한하려면 `createJsonContractClient({ baseUrl, parserTimeoutMs: 500 })`을 사용합니다. 본문을 읽고 디코딩한 뒤 파서 호출 시점부터 밀리초를 셉니다. 파서 대기 제한이 먼저 지나면 상태 코드와 함께 `TIMEOUT`, `phase: "parser"`를 기록합니다. 옵션을 생략하면 호출자 신호나 파서 결과를 기다립니다. 파서 내부의 비동기 작업까지 취소하려면 파서에서 같은 신호를 전달하고 처리합니다.
 
 v0.1.3부터 JSON 본문에 잘못된 UTF-8 바이트가 들어 있으면 소비자 파서를 호출하기 전에 `RESPONSE_BODY_ERROR`를 보고합니다. 오류 메시지의 `invalid UTF-8`로 인코딩 문제를 확인할 수 있습니다. 정상 한글, 이모지, 본문에 실제로 포함된 `�` 문자는 그대로 전달합니다. [UTF-8 회귀 테스트](examples/rust/consumer/request.test.ts) · [RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
 
@@ -342,7 +342,7 @@ v0.1.4의 `runContractMatrix({ servers, consumers, check })`는 서버 두 개�
 
 v0.1.5부터 서버 목록과 소비자 목록에는 각각 고유한 `name`을 지정합니다. 같은 목록 안에 중복 이름이 있으면 첫 `check`를 호출하기 전에 `TypeError`로 거부됩니다. 서버 `v1`과 소비자 `v1`처럼 서로 다른 목록에서 같은 이름을 사용할 수 있습니다. [이름 중복 회귀 테스트](examples/rust/consumer/version-compatibility.test.ts)
 
-v0.1.6의 `checkRequiredContractPairs(results, required, options)`에 필수 `{ server, consumer }` 목록을 넘깁니다. 결과가 빠진 조합은 `kind: "missing"`, 결과가 두 건 이상인 조합은 `kind: "ambiguous"`, 실패한 조합은 `kind: "failed"`로 보고합니다. 실패 항목에는 `formatContractFailure()`로 선택한 필드만 들어갑니다. 반환 배열이 비어 있으면 각 필수 조합의 결과가 한 건씩 있고 모두 통과한 것입니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
+v0.1.6의 `checkRequiredContractPairs(results, required, options)`에 필수 `{ server, consumer }` 목록을 넘깁니다. 각 결과의 `ok`는 불리언이어야 하며, JSON에서 가져온 문자열 `"false"`나 누락된 값은 `TypeError`로 거부합니다. 결과가 빠진 조합은 `kind: "missing"`, 결과가 두 건 이상인 조합은 `kind: "ambiguous"`, 실패한 조합은 `kind: "failed"`로 보고합니다. 실패 항목에는 `formatContractFailure()`로 선택한 필드만 들어갑니다. 반환 배열이 비어 있으면 각 필수 조합의 결과가 한 건씩 있고 모두 통과한 것입니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 
 위의 Rust v1·v2 서버 주소를 환경 변수에 설정하고 아래 예제를 실행합니다. 기본 정책은 서버 선배포에 필요한 조합을 검사해 종료 코드 `0`을 반환합니다. `REQUIRE_SERVER_ROLLBACK=1`을 설정하면 새 앱과 구 서버의 조합도 필수가 되고, 이 예제에서는 `PARSER_ERROR`와 해당 조합 이름이 출력되며 종료 코드 `1`을 반환합니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 
@@ -398,6 +398,20 @@ GET /todos (full) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 
 #### 요청 시나리오 헬퍼 (v0.1.6)
 
 `runContractScenario()`에 테스트 이름, 클라이언트, 요청, 기대 상태와 본문 형태를 넘깁니다. 각 시나리오는 `200`부터 `599` 사이의 상태 코드를 하나 명시합니다. JSON 본문에는 `body: "json"`과 파서를, 빈 본문에는 `body: "empty"`를 지정합니다. 잘못된 설정은 요청 전에 `TypeError`로 거부합니다. 계약 실패 시 `report` 옵션을 적용한 리포트를 반환하는 오류를 던집니다. 프록시 예제는 인증 성공에 대한 `200`이 `401`로 바뀌는 경우도 따로 검사합니다. [전체 시나리오 표](examples/rust/consumer/auth-proxy-example.ts)
+
+`expectedResponseHeaders`를 지정하면 본문 계약을 확인한 뒤 응답 헤더도 검사합니다. 헤더 이름은 대소문자를 구분하지 않고 값은 Fetch `Headers`가 정규화한 문자열로 비교합니다. JSON 시나리오에서 헤더를 검사할 때는 `requestWithMetadata()`를 제공하는 클라이언트를 사용합니다.
+
+```ts
+await runContractScenario({
+  name: "문서 캐시 메타데이터",
+  client: api,
+  request: { path: "/documents", method: "HEAD", expectedStatus: 200 },
+  body: "empty",
+  expectedResponseHeaders: { ETag: '"docs-v1"', "Cache-Control": "max-age=60" },
+});
+```
+
+헤더가 없으면 시나리오 리포트에 `MISSING_RESPONSE_HEADER`, 값이 다르면 `UNEXPECTED_RESPONSE_HEADER`가 기록됩니다. 두 경우 모두 `headerName`을 확인할 수 있고 실제 값과 기대 값은 리포트에서 빠집니다. [헤더 검사와 로그 회귀 테스트](examples/rust/consumer/scenario.test.ts)
 
 ## 브라우저 데모
 

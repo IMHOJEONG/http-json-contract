@@ -101,6 +101,72 @@ test("reports the client timeout when a caller signal stays active", async () =>
   assert.equal(controller.signal.aborted, false);
 });
 
+for (const completion of ["success", "failure"] as const) {
+  test(`cancels a pending parser before its late ${completion}`, { timeout: 3_000 }, async () => {
+    const controller = new AbortController();
+    const client = createJsonContractClient({ baseUrl, parserTimeoutMs: completion === "failure" ? 2_000 : undefined });
+    let notifyStarted!: () => void;
+    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    let settleParser!: () => void;
+    const request = client.request({ path: "/preferences", signal: controller.signal }, () => {
+      return new Promise<string>((resolve, reject) => {
+        settleParser = completion === "success"
+          ? () => resolve("late parser result")
+          : () => reject(new Error("late parser failure"));
+        notifyStarted();
+      });
+    });
+    await started;
+    const reason = new Error("abort-reason-fixture");
+    controller.abort(reason);
+    try {
+      await assert.rejects(request, (error) => {
+        assert.deepEqual(formatContractFailure("parse preferences", error), {
+          testName: "parse preferences",
+          code: "REQUEST_FAILED",
+          method: "GET",
+          path: "/preferences",
+          origin: new URL(baseUrl).origin,
+          expectedStatus: 200,
+          status: 200,
+          phase: "parser",
+          aborted: true,
+        });
+        assert.ok(error instanceof Error);
+        assert.equal(error.cause, reason);
+        return true;
+      });
+    } finally {
+      settleParser();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+test("keeps the transport timeout separate from a pending parser", { timeout: 3_000 }, async (context) => {
+  const transport = new AbortController();
+  const caller = new AbortController();
+  context.mock.method(AbortSignal, "timeout", () => transport.signal);
+  const client = createJsonContractClient({ baseUrl });
+  const result = await client.request({ path: "/preferences", signal: caller.signal }, async (body) => {
+    transport.abort(new DOMException("transport expired", "TimeoutError"));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return JSON.parse(body);
+  });
+  assert.equal(caller.signal.aborted, false);
+  assert.equal(result.locale, "ko-KR");
+});
+
+test("retains a parser timeout that occurs before caller cancellation", { timeout: 3_000 }, async () => {
+  const caller = new AbortController();
+  const client = createJsonContractClient({ baseUrl, parserTimeoutMs: 25 });
+  await assert.rejects(client.request({ path: "/preferences", signal: caller.signal }, () => new Promise(() => {})), {
+    code: "TIMEOUT", phase: "parser", status: 200,
+  });
+  assert.equal(caller.signal.aborted, false);
+  caller.abort();
+});
+
 for (const [first, sharedReason] of [
   ["caller", false], ["timeout", false], ["caller", true], ["timeout", true],
 ] as const) {

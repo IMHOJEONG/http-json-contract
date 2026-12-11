@@ -149,6 +149,21 @@ test("reports conflicting results for a required pair regardless of their order"
   assert.deepEqual(checkRequiredContractPairs([pass, pass], [pair]), [{ ...pair, kind: "ambiguous" }]);
 });
 
+test("validates the boolean status of matrix results restored from JSON", () => {
+  const pair = { server: "stable", consumer: "current" };
+  const readResult = (ok?: unknown) => JSON.parse(JSON.stringify([{ ...pair, ok }]));
+
+  assert.deepEqual(checkRequiredContractPairs(readResult(true), [pair]), []);
+  assert.deepEqual(checkRequiredContractPairs(readResult(false), [pair]), [{
+    ...pair, kind: "failed", failure: { testName: "stable × current", code: "UNKNOWN_ERROR" },
+  }]);
+  for (const invalid of ["false", 0, null, undefined]) {
+    assert.throws(() => checkRequiredContractPairs(readResult(invalid), [pair]), {
+      name: "TypeError", message: "Contract matrix result ok must be a boolean",
+    });
+  }
+});
+
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {
   await assert.rejects(expectCompatible("/preferences?rename_field=true"), {
     code: "ERR_ASSERTION",

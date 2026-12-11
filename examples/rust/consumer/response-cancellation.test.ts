@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient } from "http-json-contract";
+import { createJsonContractClient, formatContractFailure } from "http-json-contract";
 
 const baseUrl = process.env.API_BASE_URL;
 assert.ok(baseUrl, "API_BASE_URL is required");
@@ -32,5 +32,98 @@ for (const { path, code, status, empty } of cases) {
       await held.clone?.body?.cancel().catch(() => {});
     }
     assert.equal(held.signal.aborted, false, "Cancelling both branches must release the stream before the timeout");
+  });
+}
+
+test("does not serialize a body or call Fetch for an already cancelled request", async (context) => {
+  const fetch = context.mock.method(globalThis, "fetch");
+  const api = createJsonContractClient({ baseUrl });
+  let serialized = false;
+  await assert.rejects(api.request({
+    path: "/preferences",
+    method: "POST",
+    signal: AbortSignal.abort(),
+    json: { toJSON() { serialized = true; throw new Error("unexpected serialization"); } },
+  }, JSON.parse), {
+    code: "REQUEST_FAILED",
+    aborted: true,
+  });
+  assert.equal(serialized, false);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("reports caller cancellation before headers without exposing the abort reason", async () => {
+  const controller = new AbortController();
+  const api = createJsonContractClient({ baseUrl });
+  const request = api.request({ path: "/slow", signal: controller.signal }, JSON.parse);
+  controller.abort(new DOMException("abort-reason-fixture", "TimeoutError"));
+
+  await assert.rejects(request, (error) => {
+    assert.deepEqual(formatContractFailure("GET slow", error), {
+      testName: "GET slow",
+      code: "REQUEST_FAILED",
+      method: "GET",
+      path: "/slow",
+      origin: new URL(baseUrl).origin,
+      expectedStatus: 200,
+      status: undefined,
+      aborted: true,
+    });
+    return true;
+  });
+});
+
+for (const mode of ["JSON", "limited JSON", "empty"] as const) {
+  test(`reports caller cancellation during ${mode} response body reads`, async (context) => {
+    const controller = new AbortController();
+    const fetch = globalThis.fetch;
+    context.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+      const response = await fetch(...args);
+      setImmediate(() => controller.abort());
+      return response;
+    });
+    const api = createJsonContractClient({ baseUrl, maxResponseBytes: mode === "limited JSON" ? 16 : undefined });
+    const request = { path: "/stalled-response", signal: controller.signal };
+    const result = mode === "empty" ? api.requestWithoutBody(request) : api.request(request, JSON.parse);
+    await assert.rejects(result, { code: "REQUEST_FAILED", status: 200, aborted: true });
+  });
+}
+
+test("reports the client timeout when a caller signal stays active", async () => {
+  const controller = new AbortController();
+  const api = createJsonContractClient({ baseUrl, timeoutMs: 100 });
+  await assert.rejects(api.request({ path: "/slow", signal: controller.signal }, JSON.parse), (error) => {
+    const report = formatContractFailure("GET slow", error);
+    assert.equal(report.code, "TIMEOUT");
+    assert.equal("aborted" in report, false);
+    return true;
+  });
+  assert.equal(controller.signal.aborted, false);
+});
+
+for (const [first, sharedReason] of [
+  ["caller", false], ["timeout", false], ["caller", true], ["timeout", true],
+] as const) {
+  test(`classifies ${first}-first cancellation with ${sharedReason ? "shared" : "distinct"} reasons`, async (context) => {
+    const caller = new AbortController();
+    const timeout = new AbortController();
+    context.mock.method(AbortSignal, "timeout", () => timeout.signal);
+    context.mock.method(globalThis, "fetch", async (_request: Request, options: RequestInit) => {
+      const reasons = { caller, timeout };
+      const firstReason = new DOMException("first", "TimeoutError");
+      const secondReason = sharedReason ? firstReason : new DOMException("second", "TimeoutError");
+      reasons[first].abort(firstReason);
+      reasons[first === "caller" ? "timeout" : "caller"].abort(secondReason);
+      options.signal?.throwIfAborted();
+      throw new Error("Fetch signal did not abort");
+    });
+
+    const api = createJsonContractClient({ baseUrl });
+    await assert.rejects(api.request({ path: "/slow", signal: caller.signal }, JSON.parse), (error) => {
+      const report = formatContractFailure("GET slow", error);
+      assert.equal(report.code, first === "caller" ? "REQUEST_FAILED" : "TIMEOUT");
+      assert.equal("aborted" in report, first === "caller");
+      return true;
+    });
   });
 }

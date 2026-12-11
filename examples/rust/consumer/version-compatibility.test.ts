@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, JsonContractError, runContractMatrix } from "http-json-contract";
+import {
+  checkRequiredContractPairs,
+  createJsonContractClient,
+  JsonContractError,
+  runContractMatrix,
+} from "http-json-contract";
 import { parsePreferences, parsePreferencesV2 } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -112,6 +117,36 @@ test("allows the same labels on the server and consumer axes", async () => {
     ["v2", "v1", true],
     ["v2", "v2", true],
   ]);
+});
+
+test("reports missing and failed required pairs without including optional failures or raw errors", () => {
+  const rawError = new Error("raw response fixture");
+  const failures = checkRequiredContractPairs([
+    { server: "v1", consumer: "old", ok: true },
+    { server: "v1", consumer: "new", ok: false, error: rawError },
+    { server: "shadow", consumer: "old", ok: false, error: rawError },
+  ], [
+    { server: "v1", consumer: "old" },
+    { server: "v2", consumer: "new" },
+    { server: "v1", consumer: "new" },
+  ]);
+  assert.deepEqual(failures, [
+    { server: "v2", consumer: "new", kind: "missing" },
+    { server: "v1", consumer: "new", kind: "failed", failure: {
+      testName: "v1 × new",
+      code: "UNKNOWN_ERROR",
+    } },
+  ]);
+});
+
+test("reports conflicting results for a required pair regardless of their order", () => {
+  const pair = { server: "stable", consumer: "current" };
+  const pass = { ...pair, ok: true } as const;
+  const fail = { ...pair, ok: false, error: new Error("synthetic response") } as const;
+
+  assert.deepEqual(checkRequiredContractPairs([pass, fail], [pair]), [{ ...pair, kind: "ambiguous" }]);
+  assert.deepEqual(checkRequiredContractPairs([fail, pass], [pair]), [{ ...pair, kind: "ambiguous" }]);
+  assert.deepEqual(checkRequiredContractPairs([pass, pass], [pair]), [{ ...pair, kind: "ambiguous" }]);
 });
 
 test("renaming emailNotifications changes the old consumer's opt-out behavior", async () => {

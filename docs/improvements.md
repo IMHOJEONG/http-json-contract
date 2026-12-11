@@ -351,6 +351,30 @@ macOS arm64의 Node.js 24.22.1과 26.8.1에 수정한 후보 tarball을 각각 �
 | npm | `http-json-contract@0.1.5` | 모두 통과 | 73개 통과, 실패 0개 |
 | GitHub Packages | `@imhojeong/http-json-contract@0.1.5` | 모두 통과 | 73개 통과, 실패 0개 |
 
+## v0.1.6 후보 검증
+
+v0.1.5의 PR #5 최종 커밋 `e4122dc`에서 다음 버전용 로컬 브랜치를 분기했습니다.
+
+| 우선순위 | 개선 | 검증 결과 |
+| --- | --- | --- |
+| P0 | 요청 시나리오 | `runContractScenario()`로 테스트 이름, 기대 상태, 본문 형태, 파서와 리포트 옵션을 선언합니다. 프록시가 빈 `401`을 `500`으로 바꾸는 경우와 인증 성공 요청에 `401`을 반환하는 경우가 각각 해당 시나리오의 실패로 기록됐습니다. 실제 요청 ID·쿼리·인증 값은 출력에서 빠졌습니다. [프록시 시나리오](../examples/rust/consumer/auth-proxy-example.ts) · [CI 예제 검증](../examples/rust/consumer/ci-examples.test.ts) |
+| P1 | 필수 배포 조합 | `checkRequiredContractPairs()`가 필수 조합의 `missing`과 `failed`를 구분합니다. 선택 조합의 실패는 결과에서 제외했고, 필수 조합 실패에는 포맷된 진단 필드가 들어갔습니다. [배포 정책 예제](../examples/rust/consumer/deployment-policy-example.ts) · [조합 회귀 테스트](../examples/rust/consumer/version-compatibility.test.ts) |
+| P1 | 스키마 경로 허용 목록 | `allowedFieldPaths`가 정확한 경로와 `[*]`로 일반화한 배열 경로를 지원합니다. Zod·Valibot 로그에서 동적 객체 키는 빠지고 허용된 `todos[*].completed`만 한 번 표시됐습니다. 빈 결과와 `includeFieldPaths: false`의 우선 적용도 검증했습니다. [실패 예제](../examples/rust/consumer/schema-failure-example.ts) · [스키마 테스트](../examples/rust/consumer/schema.test.ts) |
+| P2 | 호출자 요청 취소 | `signal`을 넘겨 요청 전·헤더 대기 중·응답 본문 읽기 중 취소를 확인했습니다. 호출자 취소는 `REQUEST_FAILED`와 `aborted: true`, 클라이언트 제한 시간 초과는 `TIMEOUT`으로 기록됐습니다. JSON 읽기, 바이트 제한이 있는 읽기, 빈 본문 검사에서 각각 검증했습니다. [취소 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts) |
+
+macOS arm64에서 npm용 후보를 Node.js 22.18.0·24.22.1·26.8.1에 각각 설치했고, GitHub Packages용 스코프 후보는 Node.js 24.22.1에서 별도 설치했습니다. 네 환경에서 DOM 타입 없는 TypeScript 6.0.3·7.0.2 검사와 Rust 서버를 포함한 테스트 81개가 모두 통과했습니다.
+
+### v0.1.6 경계 조건 추가 검증
+
+경계 테스트를 기존 후보에 먼저 실행해 93개 중 10개가 실패하는 것을 확인했습니다. 다음 동작을 수정하고 테스트를 추가했습니다.
+
+- JavaScript에서 시나리오 상태 코드를 생략하거나 유효하지 않은 상태·본문 형태·파서를 지정하면 요청 전에 `TypeError`로 거부합니다. 8가지 입력에서 Fetch 호출 횟수가 0인지 확인했습니다. [시나리오 회귀 테스트](../examples/rust/consumer/scenario.test.ts)
+- 필수 배포 조합 결과가 중복되면 `kind: "ambiguous"`로 보고합니다. 성공과 실패의 입력 순서를 뒤집은 경우와 성공 결과만 두 번 들어온 경우를 각각 확인했습니다. [배포 조합 테스트](../examples/rust/consumer/version-compatibility.test.ts)
+- 필드 경로의 `[*]`는 지정한 위치의 숫자 인덱스에만 일치합니다. `teams[0].todos[*].completed`는 해당 경로만 남기고, 하이픈이 있는 동적 키와 숫자처럼 보이는 문자열 객체 키는 허용된 인덱스로 보고하지 않습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts)
+- 이미 취소된 요청은 `toJSON()`과 Fetch를 호출하기 전에 중단합니다. Node.js 26.8.1에서 `AbortSignal.any()`의 중단 상태를 읽은 뒤 두 신호를 연달아 취소하면 나중 원인이 관찰되는 경우도 재현했습니다. 최초 취소 이벤트의 출처를 기록하도록 수정한 뒤, 타임아웃 우선·호출자 취소 우선을 서로 다른 이유 객체와 같은 이유 객체로 각각 확인했습니다. [취소 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts)
+
+macOS arm64의 Node.js 22.18.0·24.22.1·26.8.1 npm용 설치본과 Node.js 24.22.1 GitHub Packages용 스코프 설치본에서 TypeScript 6.0.3·7.0.2와 실제 Rust 서버를 포함한 테스트 95개가 각각 통과했습니다. 첫 Node.js 26 재검증에서 기존 강제 GC 타임아웃 검사가 190.502초로 지연된 원인은 확인하지 못했습니다. 유휴 절전을 방지한 재실행에서는 네 환경 모두 강제 GC 24회 후 1.001~1.002초에 타임아웃을 반환했습니다. Windows·Linux에서는 이번 후보를 실행하기 전입니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

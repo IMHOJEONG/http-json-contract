@@ -136,7 +136,7 @@ try {
 
 `parseWithSchema()`에서 JSON 문법이 깨지면 `phase: "json"`을 기록합니다. 유효한 JSON이 스키마와 어긋나면 `phase: "schema"`와 필드 경로를 기록합니다. 두 경우 모두 `PARSER_ERROR`로 분류합니다. [JSON·스키마 구분 테스트](examples/rust/consumer/schema.test.ts)
 
-예제는 별도 `node --test` 프로세스에서 네 가지 실패를 재현합니다. 고정 필드의 스키마 오류, 원문을 포함한 파서 오류, Zod와 Valibot의 동적 키 오류를 각각 검사합니다. 부모 테스트는 합성 응답 값·인증 헤더 값·쿼리 값이 출력에서 빠지고, `includeFieldPaths: false`를 적용한 두 리포트에 동적 키가 남지 않는지 확인합니다. [실패 예제](examples/rust/consumer/schema-failure-example.ts) · [로그 검증](examples/rust/consumer/ci-examples.test.ts)
+예제는 별도 `node --test` 프로세스에서 고정 필드의 스키마 오류, 원문을 포함한 파서 오류, Zod와 Valibot의 동적 키 오류를 재현합니다. 부모 테스트는 합성 응답 값·인증 헤더 값·쿼리 값이 출력에서 빠지고, 두 검증기의 동적 키가 전체 경로 생략과 허용 목록을 각각 적용한 리포트에 남지 않는지 확인합니다. [실패 예제](examples/rust/consumer/schema-failure-example.ts) · [로그 검증](examples/rust/consumer/ci-examples.test.ts)
 
 #### Rust의 큰 정수 ID 검증
 
@@ -267,6 +267,8 @@ v0.1.5부터 동적 경로가 있는 테스트에서 `formatContractFailure()`�
 
 응답 객체의 동적 키가 스키마 검사 경로에 들어갈 수 있으면 `includeFieldPaths: false`로 리포트의 `fieldPaths`를 생략합니다. 응답의 상태, 오류 코드와 스키마 실패 단계는 계속 표시됩니다. [Zod·Valibot 로그 검증](examples/rust/consumer/ci-examples.test.ts)
 
+v0.1.6의 `allowedFieldPaths`로 공개할 스키마 경로를 지정할 수 있습니다. 정확한 경로인 `todos[1].completed`나 일부 숫자 인덱스를 `[*]`로 바꾼 `teams[0].todos[*].completed`를 허용하면, 리포트에는 일치한 허용 목록 값이 표시됩니다. `[*]`는 숫자 인덱스와 일치합니다. 일치하는 경로가 없으면 빈 배열을 표시하고, `includeFieldPaths: false`를 함께 쓰면 `fieldPaths`를 생략합니다. [허용 목록 예제](examples/rust/consumer/schema-failure-example.ts)
+
 ```ts
 try {
   await client.request({ path, expectedStatus: 401 }, parseAuthError);
@@ -293,6 +295,8 @@ try {
 | `PARSER_ERROR` | 소비자 파서 실행 실패 |
 
 `timeoutMs`는 요청과 응답 본문 읽기에 적용됩니다. 예를 들어 서버가 `200 OK` 헤더를 보낸 뒤 본문 전송을 멈추면 `request()`와 `requestWithoutBody()` 모두 `TIMEOUT`을 반환하고, 오류의 `status`에는 이미 받은 `200`이 남습니다. [JSON 응답 테스트](examples/rust/consumer/request.test.ts) · [빈 응답 테스트](examples/rust/consumer/no-content.test.ts)
+
+v0.1.6부터 요청 옵션의 `signal`에 호출자의 `AbortSignal`을 넘길 수 있습니다. 이미 취소된 요청은 본문을 직렬화하거나 전송하기 전에 중단합니다. 호출자가 헤더를 기다리거나 본문을 읽는 중에 취소하면 `REQUEST_FAILED`와 `aborted: true`를 기록합니다. 클라이언트의 대기 시간이 먼저 지나면 `TIMEOUT`을 기록합니다. 두 신호가 모두 끝난 경우에는 최초 취소 신호로 분류합니다. [취소 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
 
 상태 또는 콘텐츠 타입이 다르거나 빈 응답에서 본문 바이트를 읽었다면, 스트림 취소를 시작한 뒤 해당 계약 오류를 반환합니다. 읽지 않은 복제 응답 때문에 취소가 대기 중이어도 오류를 받을 수 있습니다. [복제 응답 회귀 테스트](examples/rust/consumer/response-cancellation.test.ts)
 
@@ -337,6 +341,8 @@ Rust v2는 `theme`을 추가합니다. TypeScript v1은 기존 필드를 읽고,
 v0.1.4의 `runContractMatrix({ servers, consumers, check })`는 서버 두 개와 소비자 두 개를 조합합니다. 각 항목은 `{ name, value }`이며, `check`에서 기존 파서와 앱 동작 단언을 실행합니다. 네 결과는 서버 순서와 소비자 순서대로 반환됩니다. 실패한 조합에는 원본 오류와 `ok: false`가 남으므로, 테스트에서 배포에 필요한 조합이 모두 성공했는지 판단할 수 있습니다. [배포 조합 헬퍼 예제](examples/rust/consumer/version-compatibility.test.ts)
 
 v0.1.5부터 서버 목록과 소비자 목록에는 각각 고유한 `name`을 지정합니다. 같은 목록 안에 중복 이름이 있으면 첫 `check`를 호출하기 전에 `TypeError`로 거부됩니다. 서버 `v1`과 소비자 `v1`처럼 서로 다른 목록에서 같은 이름을 사용할 수 있습니다. [이름 중복 회귀 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+v0.1.6의 `checkRequiredContractPairs(results, required, options)`에 필수 `{ server, consumer }` 목록을 넘깁니다. 결과가 빠진 조합은 `kind: "missing"`, 결과가 두 건 이상인 조합은 `kind: "ambiguous"`, 실패한 조합은 `kind: "failed"`로 보고합니다. 실패 항목에는 `formatContractFailure()`로 선택한 필드만 들어갑니다. 반환 배열이 비어 있으면 각 필수 조합의 결과가 한 건씩 있고 모두 통과한 것입니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 
 위의 Rust v1·v2 서버 주소를 환경 변수에 설정하고 아래 예제를 실행합니다. 기본 정책은 서버 선배포에 필요한 조합을 검사해 종료 코드 `0`을 반환합니다. `REQUIRE_SERVER_ROLLBACK=1`을 설정하면 새 앱과 구 서버의 조합도 필수가 되고, 이 예제에서는 `PARSER_ERROR`와 해당 조합 이름이 출력되며 종료 코드 `1`을 반환합니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 
@@ -388,6 +394,10 @@ GET /todos (full) | UNEXPECTED_STATUS | GET /todos: expected HTTP 200, received 
 `pnpm test:example`에는 실제 Rust 서비스와 로컬 HTTP 프록시를 연결한 인증 계약 예제가 포함됩니다. Rust에 인증 없이 직접 요청하면 `requestWithoutBody()`로 빈 `401`을 확인합니다. 프록시에는 `request()`와 스키마 파서를 사용해 인증 요청의 `200` JSON과 인증이 없는 요청의 `401` JSON을 각각 확인합니다.
 
 별도 Node 테스트 프로세스에서 프록시가 빈 `401`을 먼저 JSON으로 파싱하는 회귀를 재현합니다. 프록시가 `500`을 반환하면 프로세스가 종료 코드 `1`을 내고, 리포트에 `UNEXPECTED_STATUS`, `/api/todos/:id`, 기대 상태 `401`, 실제 상태 `500`이 표시됩니다. CI 테스트는 출력에서 실제 ID, 쿼리 값, 예제 인증 토큰이 빠졌는지도 검사합니다. [인증 계약 예제](examples/rust/consumer/auth-proxy-example.ts) · [회귀 검증](examples/rust/consumer/ci-examples.test.ts)
+
+#### 요청 시나리오 헬퍼 (v0.1.6)
+
+`runContractScenario()`에 테스트 이름, 클라이언트, 요청, 기대 상태와 본문 형태를 넘깁니다. 각 시나리오는 `200`부터 `599` 사이의 상태 코드를 하나 명시합니다. JSON 본문에는 `body: "json"`과 파서를, 빈 본문에는 `body: "empty"`를 지정합니다. 잘못된 설정은 요청 전에 `TypeError`로 거부합니다. 계약 실패 시 `report` 옵션을 적용한 리포트를 반환하는 오류를 던집니다. 프록시 예제는 인증 성공에 대한 `200`이 `401`로 바뀌는 경우도 따로 검사합니다. [전체 시나리오 표](examples/rust/consumer/auth-proxy-example.ts)
 
 ## 브라우저 데모
 

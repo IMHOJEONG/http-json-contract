@@ -14,10 +14,12 @@ interface ContractMatrix<S, C> {
 
 type ContractMatrixStatus = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
-export type ContractMatrixResult = ContractMatrixStatus & {
+export interface ContractMatrixPair {
   readonly server: string;
   readonly consumer: string;
-};
+}
+
+export type ContractMatrixResult = ContractMatrixStatus & ContractMatrixPair;
 
 /** Run each pair in order. Server names and consumer names must be unique within their own lists. */
 export async function runContractMatrix<S, C>({

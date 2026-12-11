@@ -25,9 +25,16 @@ const parse = parseWithSchema(z.object({
 }));
 
 const recordParsers = {
-  Zod: parseWithSchema(z.object({ flags: z.record(z.string(), z.boolean()) })),
-  Valibot: parseWithSchema(v.object({ flags: v.record(v.string(), v.boolean()) })),
+  Zod: parseWithSchema(z.object({
+    flags: z.record(z.string(), z.boolean()),
+    todos: z.array(z.object({ completed: z.boolean() })),
+  })),
+  Valibot: parseWithSchema(v.object({
+    flags: v.record(v.string(), v.boolean()),
+    todos: v.array(v.object({ completed: v.boolean() })),
+  })),
 };
+const recordRequest = { ...request, path: `/todos/schema/record-report-fixture?trace=${query}` };
 
 const cases: {
   name: string;
@@ -44,12 +51,20 @@ const cases: {
       throw new Error(`Could not parse ${raw} with ${authorization} and trace ${query}`);
     },
   },
-  ...Object.entries(recordParsers).map(([validator, parser]) => ({
-    name: `GET /todos (${validator} record failure)`,
-    parser,
-    request: { ...request, path: `/todos/schema/record-report-fixture?trace=${query}` },
-    options: { pathTemplate: "/todos/schema/:example", includeFieldPaths: false },
-  })),
+  ...Object.entries(recordParsers).flatMap(([validator, parser]) => [
+    {
+      name: `GET /todos (${validator} record failure)`,
+      parser,
+      request: recordRequest,
+      options: { pathTemplate: "/todos/schema/:example", includeFieldPaths: false },
+    },
+    {
+      name: `GET /todos (${validator} allowed paths)`,
+      parser,
+      request: recordRequest,
+      options: { pathTemplate: "/todos/schema/:example", allowedFieldPaths: ["todos[*].completed"] },
+    },
+  ]),
 ];
 
 for (const { name, parser, request, options } of cases) {
@@ -57,11 +72,12 @@ for (const { name, parser, request, options } of cases) {
     try {
       await api.request(request, parser);
     } catch (error) {
-      if (options?.includeFieldPaths === false) {
+      if (options) {
         const fullReport = formatContractFailure(name, error);
         assert.ok(
-          "fieldPaths" in fullReport && fullReport.fieldPaths?.includes("flags.schemaLogDynamicKeyFixture"),
-          "The record fixture must produce a schema error at the dynamic key",
+          "fieldPaths" in fullReport && fullReport.fieldPaths?.includes("flags.schemaLogDynamicKeyFixture") &&
+            fullReport.fieldPaths.includes("todos[0].completed") && fullReport.fieldPaths.includes("todos[1].completed"),
+          "The record fixture must produce a dynamic key error and two array item errors",
         );
       }
       throw new Error(JSON.stringify(formatContractFailure(name, error, options)));

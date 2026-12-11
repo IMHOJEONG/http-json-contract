@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { after, test } from "node:test";
-import { createJsonContractClient, formatContractFailure, parseWithSchema } from "http-json-contract";
+import {
+  createJsonContractClient,
+  parseWithSchema,
+  runContractScenario,
+  type JsonContractScenario,
+} from "http-json-contract";
 import { z } from "zod";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -13,6 +18,7 @@ const query = new URLSearchParams({ trace: "auth-proxy-query-value-fixture" });
 const servicePath = `/todos/${todoId}?${query}`;
 const proxyPath = `/api${servicePath}`;
 const simulateRegression = process.env.SIMULATE_PROXY_REGRESSION === "1";
+const rejectAuthenticated = process.env.SIMULATE_AUTHENTICATED_REJECTION === "1";
 
 function sendJson(response: ServerResponse, status: number, body: unknown) {
   response.writeHead(status, { "content-type": "application/json" });
@@ -36,7 +42,7 @@ const proxy = createServer(async (request, response) => {
       redirect: "manual",
       signal: AbortSignal.timeout(5_000),
     });
-    if (result.status === 401 && !simulateRegression) {
+    if ((result.status === 401 && !simulateRegression) || (result.ok && rejectAuthenticated)) {
       sendJson(response, 401, { error: "Unauthorized" });
       return;
     }
@@ -59,28 +65,36 @@ assert.ok(address && typeof address !== "string");
 const service = createJsonContractClient({ baseUrl });
 const web = createJsonContractClient({ baseUrl: `http://127.0.0.1:${address.port}` });
 
-function contractTest(name: string, pathTemplate: string, check: () => Promise<unknown>) {
-  test(name, async () => {
-    try {
-      await check();
-    } catch (error) {
-      throw new Error(JSON.stringify(formatContractFailure(name, error, { pathTemplate })));
-    }
-  });
+const scenarios: JsonContractScenario[] = [
+  {
+    name: "Rust returns an empty 401 without authentication",
+    client: service,
+    request: { path: servicePath, expectedStatus: 401 },
+    body: "empty",
+    report: { pathTemplate: "/todos/:id" },
+  },
+  {
+    name: "proxy returns JSON 200 with authentication",
+    client: web,
+    request: {
+      path: proxyPath,
+      expectedStatus: 200,
+      headers: { authorization: "Bearer auth-contract-example-token" },
+    },
+    body: "json",
+    parse: parseWithSchema(z.object({ id: z.literal(todoId), completed: z.literal(false) })),
+    report: { pathTemplate: "/api/todos/:id" },
+  },
+  {
+    name: "proxy returns JSON 401 without authentication",
+    client: web,
+    request: { path: proxyPath, expectedStatus: 401 },
+    body: "json",
+    parse: parseWithSchema(z.object({ error: z.literal("Unauthorized") })),
+    report: { pathTemplate: "/api/todos/:id" },
+  },
+];
+
+for (const scenario of scenarios) {
+  test(scenario.name, () => runContractScenario(scenario));
 }
-
-contractTest("Rust returns an empty 401 without authentication", "/todos/:id", () =>
-  service.requestWithoutBody({ path: servicePath, expectedStatus: 401 }),
-);
-
-contractTest("proxy returns JSON 200 with authentication", "/api/todos/:id", () =>
-  web.request({
-    path: proxyPath,
-    headers: { authorization: "Bearer auth-contract-example-token" },
-  }, parseWithSchema(z.object({ id: z.literal(todoId), completed: z.literal(false) }))),
-);
-
-contractTest("proxy returns JSON 401 without authentication", "/api/todos/:id", () =>
-  web.request({ path: proxyPath, expectedStatus: 401 },
-    parseWithSchema(z.object({ error: z.literal("Unauthorized") }))),
-);

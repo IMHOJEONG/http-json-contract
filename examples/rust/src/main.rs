@@ -216,12 +216,21 @@ struct SchemaTodos {
     todos: [SchemaTodo; 2],
 }
 
+#[derive(Serialize)]
+struct SchemaReportFixture {
+    flags: BTreeMap<&'static str, &'static str>,
+    todos: [BTreeMap<&'static str, &'static str>; 2],
+}
+
 async fn schema_todos(Path(example): Path<String>) -> Response {
     if example == "record-report-fixture" {
-        return Json(BTreeMap::from([(
-            "flags",
-            BTreeMap::from([("schemaLogDynamicKeyFixture", "schema-log-body-fixture")]),
-        )]))
+        return Json(SchemaReportFixture {
+            flags: BTreeMap::from([("schemaLogDynamicKeyFixture", "schema-log-body-fixture")]),
+            todos: [
+                BTreeMap::from([("completed", "invalid")]),
+                BTreeMap::from([("completed", "invalid")]),
+            ],
+        })
         .into_response();
     }
 

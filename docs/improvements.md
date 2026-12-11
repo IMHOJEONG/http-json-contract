@@ -373,7 +373,30 @@ macOS arm64에서 npm용 후보를 Node.js 22.18.0·24.22.1·26.8.1에 각각 �
 - 필드 경로의 `[*]`는 지정한 위치의 숫자 인덱스에만 일치합니다. `teams[0].todos[*].completed`는 해당 경로만 남기고, 하이픈이 있는 동적 키와 숫자처럼 보이는 문자열 객체 키는 허용된 인덱스로 보고하지 않습니다. [스키마 테스트](../examples/rust/consumer/schema.test.ts)
 - 이미 취소된 요청은 `toJSON()`과 Fetch를 호출하기 전에 중단합니다. Node.js 26.8.1에서 `AbortSignal.any()`의 중단 상태를 읽은 뒤 두 신호를 연달아 취소하면 나중 원인이 관찰되는 경우도 재현했습니다. 최초 취소 이벤트의 출처를 기록하도록 수정한 뒤, 타임아웃 우선·호출자 취소 우선을 서로 다른 이유 객체와 같은 이유 객체로 각각 확인했습니다. [취소 회귀 테스트](../examples/rust/consumer/response-cancellation.test.ts)
 
-macOS arm64의 Node.js 22.18.0·24.22.1·26.8.1 npm용 설치본과 Node.js 24.22.1 GitHub Packages용 스코프 설치본에서 TypeScript 6.0.3·7.0.2와 실제 Rust 서버를 포함한 테스트 95개가 각각 통과했습니다. 첫 Node.js 26 재검증에서 기존 강제 GC 타임아웃 검사가 190.502초로 지연된 원인은 확인하지 못했습니다. 유휴 절전을 방지한 재실행에서는 네 환경 모두 강제 GC 24회 후 1.001~1.002초에 타임아웃을 반환했습니다. Windows·Linux에서는 이번 후보를 실행하기 전입니다.
+macOS arm64의 Node.js 22.18.0·24.22.1·26.8.1 npm용 설치본과 Node.js 24.22.1 GitHub Packages용 스코프 설치본에서 TypeScript 6.0.3·7.0.2와 실제 Rust 서버를 포함한 테스트 95개가 각각 통과했습니다. 첫 Node.js 26 재검증에서 기존 강제 GC 타임아웃 검사가 190.502초로 지연된 원인은 확인하지 못했습니다. 유휴 절전을 방지한 재실행에서는 네 환경 모두 강제 GC 24회 후 1.001~1.002초에 타임아웃을 반환했습니다.
+
+### v0.1.6 PR의 교차 플랫폼 CI와 강제 GC 검증
+
+[PR #6](https://github.com/IMHOJEONG/http-json-contract/pull/6)의 소스 커밋 `e7e12b0`에서 9개 잡 모두 DOM 타입 없는 TypeScript 6.0.3·7.0.2 설치본 타입 검사와 실제 Rust 서버를 포함한 테스트 95개를 통과했습니다. 실패와 건너뛴 테스트는 각각 0개였습니다. Linux Node.js 24 잡의 별도 레지스트리 테스트도 6개 통과했습니다. [검증 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/e7e12b01f0082204931e81e490f72dd1dfe0b30b) · [CI 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398)
+
+각 잡은 Rust 서버가 응답 헤더를 보낸 뒤 본문을 기다리는 동안 GC를 강제로 실행하고 1초 타임아웃을 측정했습니다.
+
+| 운영체제 | Node.js 22.18.0 | Node.js 24.22.1 | Node.js 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [1,004 ms · 22회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008173) | [1,001 ms · 22회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008209) | [1,010 ms · 21회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007007608) |
+| macOS | [1,002 ms · 24회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008044) | [1,003 ms · 24회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007007054) | [1,002 ms · 23회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008245) |
+| Linux | [1,001 ms · 24회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007007465) | [1,000 ms · 24회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008171) | [1,000 ms · 24회](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48791936398/job/150007008285) |
+
+Node.js 26의 세 CI 잡에서 로컬의 190.502초 지연은 재현되지 않았습니다. macOS의 Node.js 26.8.1에서 호출자 신호를 추가한 별도 확인도 3회 수행했습니다. 호출자 신호를 활성 상태로 둔 채 실제 Rust 응답 본문을 기다렸을 때 GC 24회 후 각각 1,007 ms, 1,001 ms, 1,001 ms에 `TIMEOUT`을 반환했습니다. [CI의 GC 회귀 테스트](../examples/rust/consumer/request.test.ts)
+
+### 추가 개선 후보
+
+| 우선순위 | 확인한 동작 | 다음 완료 기준 |
+| --- | --- | --- |
+| P0 | JavaScript에서 외부 매트릭스 결과에 `ok: "false"`를 넣으면 필수 조합을 통과 처리합니다. | 결과 병합 경계에서 불리언을 검사하고 잘못된 결과를 거부합니다. JSON에서 읽어온 `false`, `"false"`, 누락값을 각각 검사합니다. [필수 조합 판정](../src/index.ts) |
+| P1 | Rust가 같은 `201`과 JSON에서 `Location`만 빼면 `runContractScenario()`가 통과합니다. `requestWithMetadata()`에서 헤더를 직접 단언하면 잡을 수 있습니다. | 시나리오에서 기대 헤더를 선택적으로 검증합니다. 누락과 값 변경을 구분하고, 실패 리포트에는 헤더 이름만 남겨 `Location` 쿼리와 인증 관련 값을 공개하지 않습니다. [기존 헤더 계약 테스트](../examples/rust/consumer/request.test.ts) |
+| P1 | 응답을 받은 뒤 비동기 파서가 실행 중이면 호출자 취소 후에도 요청이 대기하고, 파서가 나중에 성공하면 그대로 성공합니다. | 호출자 취소 시 결과 대기를 종료하는 동작을 설계하고, 응답 읽기 제한과 파서 대기 제한을 구분합니다. 취소 후 파서의 늦은 성공·실패를 각각 검사합니다. [기존 파서 제한 테스트](../examples/rust/consumer/request.test.ts) |
+| P2 | 현재 CI의 강제 GC 회귀는 호출자 신호 없이 실행합니다. 복합 신호 검증은 위 macOS 확인에서 통과했습니다. | 활성 호출자 신호가 있는 상태에서도 실제 Rust 본문에서 1초 타임아웃이 동작하는 검사를 세 OS에 추가합니다. |
 
 ## 갱신 방법
 

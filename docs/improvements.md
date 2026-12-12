@@ -1,6 +1,6 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.4`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.4 PR](https://github.com/IMHOJEONG/http-json-contract/pull/3)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.6`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.6 PR](https://github.com/IMHOJEONG/http-json-contract/pull/6)
 
 ## 게시된 개선
 
@@ -11,6 +11,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.2` | 요청 메서드, 헤더, JSON 본문, 기대 상태 코드, 빈 응답 검사를 추가했습니다. 별도 주소의 Rust 서버를 비교하고 `204`와 `HEAD` 응답을 검사합니다. [요청 예제](../examples/rust/consumer/request.test.ts) · [서버 비교](../examples/rust/consumer/version-compatibility.test.ts) |
 | `v0.1.3` | MIT 라이선스, 응답 헤더 검증, 엄격한 UTF-8 검사, 응답 크기 제한을 추가했습니다. 동일한 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인합니다. [변경 상세](#v013에-반영된-개선) · [게시본 설치 검증](#v013-게시본-설치-검증) |
 | `v0.1.4` | Standard Schema 연결과 필드별 오류 경로, Rust·TypeScript 구·신 버전 조합 검사, 두 레지스트리의 게시본 검증을 추가했습니다. [변경 상세](#v014-변경과-검증) · [게시본 검증](#v014-게시본-검증) |
+| `v0.1.6` | 요청 시나리오의 응답 헤더 검사, 필수 배포 조합의 결과 검증, 호출자 신호로 비동기 파서 대기 취소를 추가했습니다. [변경 상세](#v016-후속-개선과-회귀-검증) · [게시본 검증](#v016-게시본-설치-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -426,6 +427,19 @@ Node.js 26의 복합 신호 검사에서는 Windows 1,019 ms, macOS 1,003 ms, Li
 | GitHub Packages | `@imhojeong/http-json-contract@0.1.6` | 모두 통과 | 110개 통과, 실패·건너뜀 0개 | 1,003 ms / 1,001 ms |
 
 두 GC 검사 모두 각 실행에서 강제 GC 24회 뒤 `TIMEOUT`을 반환했습니다. 위 결과는 로컬 tarball 설치 기준입니다.
+
+### v0.1.6 게시본 설치 검증
+
+2026-12-12에 [PR #6](https://github.com/IMHOJEONG/http-json-contract/pull/6)을 `main`에 머지했습니다. 머지 커밋 `ea2de45`의 파일은 게시 전 검증한 PR 커밋 `3d8af06`과 일치합니다. [머지 커밋](https://github.com/IMHOJEONG/http-json-contract/commit/ea2de451d3a56e8428a280968d36d10481d6e15b)
+
+머지 커밋의 교차 플랫폼 CI 9개 조합도 모두 통과했습니다. 러너 배정을 기다리다가 취소된 macOS Node.js 22 잡은 같은 커밋에서 재실행해 통과했습니다. [main CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48810673573)
+
+| 게시 대상 | 정확한 버전 | 게시본 설치 및 검증 |
+| --- | --- | --- |
+| npm | `http-json-contract@0.1.6` | 공개 npm에서 별도 프로젝트에 설치했습니다. Node.js 24.22.1에서 DOM 타입 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버 계약 테스트 110개를 통과했습니다. macOS arm64와 GitHub Actions의 Linux에서 각각 실패·건너뜀 0개를 확인했습니다. [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.6) · [설치 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48811312070/job/150480672286) |
+| GitHub Packages | `@imhojeong/http-json-contract@0.1.6` | 레지스트리에서 별도 프로젝트에 설치했습니다. Node.js 24.22.1에서 DOM 타입 없는 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버 계약 테스트 110개를 통과했습니다. 실패와 건너뛴 테스트는 0개였습니다. [게시 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48810900486) · [설치 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/48811312070/job/150075127686) |
+
+npm CLI 로그인과 게시용 2단계 인증을 거친 뒤 npm의 `latest` 태그가 `0.1.6`을 가리키는지 확인했습니다. 레지스트리 메타데이터의 SHA-512 무결성 값도 `main`에서 만든 게시용 tarball과 일치했습니다. 게시 직후 정확한 버전 조회가 `404`를 반환했으며, 설치 스크립트의 재시도 범위 안에서 공개 npm 설치를 완료했습니다.
 
 ## 갱신 방법
 

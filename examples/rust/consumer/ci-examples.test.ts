@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { runConsumerExample } from "./run-consumer-example.ts";
 
@@ -37,18 +40,40 @@ test("keeps response values and opted-out schema keys out of real failure logs",
   }
 });
 
-test("fails CI only when a required deployment combination breaks", () => {
+test("fails CI only for a required deployment combination and writes JSON and job summaries", (context) => {
   const example = new URL("./deployment-policy-example.ts", import.meta.url);
-  const permitted = runConsumerExample(example, { REQUIRE_SERVER_ROLLBACK: "0" });
+  const directory = mkdtempSync(join(tmpdir(), "contract-report-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const reportFile = join(directory, "rollback.json");
+  const permittedSummary = join(directory, "server-first.md");
+  const rollbackSummary = join(directory, "rollback.md");
+  const permitted = runConsumerExample(example, { REQUIRE_SERVER_ROLLBACK: "0", CONTRACT_SUMMARY_FILE: permittedSummary });
   assert.equal(permitted.status, 0, permitted.log);
   assert.match(permitted.log, /^ok \d+ - all required deployment combinations pass$/m);
+  const permittedMarkdown = readFileSync(permittedSummary, "utf8");
+  assert.match(permittedMarkdown, /\*\*Server-first deployment\*\* · Passed/);
+  assert.match(permittedMarkdown, /Rust v1 \| TypeScript v2 \| Optional \| Read preferences \| Consumer rejected the response body \(HTTP 200\) \(\`PARSER_ERROR\`\)/);
 
-  const rollback = runConsumerExample(example, { REQUIRE_SERVER_ROLLBACK: "1" });
+  const rollback = runConsumerExample(example, {
+    REQUIRE_SERVER_ROLLBACK: "1",
+    CONTRACT_REPORT_FILE: reportFile,
+    CONTRACT_SUMMARY_FILE: rollbackSummary,
+  });
   assert.equal(rollback.status, 1);
   assert.match(rollback.log, /^not ok \d+ - all required deployment combinations pass$/m);
   assert.match(rollback.log, /"kind":"failed"/);
   assert.match(rollback.log, /"testName":"Rust v1 × TypeScript v2"/);
   assert.match(rollback.log, /"code":"PARSER_ERROR"/);
+  const rollbackMarkdown = readFileSync(rollbackSummary, "utf8");
+  assert.match(rollbackMarkdown, /\*\*Server-first deployment with server-only rollback\*\* · Failed/);
+  assert.match(rollbackMarkdown, /Rust v1 \| TypeScript v2 \| Required \| Read preferences \| Consumer rejected the response body \(HTTP 200\) \(\`PARSER_ERROR\`\)/);
+  assert.doesNotMatch(rollbackMarkdown, /Invalid preferences theme|127\.0\.0\.1|\/preferences/);
+  const { ok, summary, pairs } = JSON.parse(readFileSync(reportFile, "utf8"));
+  assert.equal(ok, false);
+  assert.deepEqual(summary, { passed: 3, failed: 1, skipped: 0 });
+  assert.deepEqual(pairs.find((pair: { kind: string }) => pair.kind === "failed").steps.map(
+    ({ status }: { status: string }) => status,
+  ), ["failed", "skipped"]);
 });
 
 test("detects proxy authentication regressions and hides the request values", () => {

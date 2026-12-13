@@ -1,11 +1,13 @@
+import { ContractConfigurationError } from "./configuration.js";
+
 interface MatrixEntry<T> {
   readonly name: string;
   readonly value: T;
 }
 
 interface ContractMatrix<S, C> {
-  readonly servers: readonly [MatrixEntry<S>, MatrixEntry<S>];
-  readonly consumers: readonly [MatrixEntry<C>, MatrixEntry<C>];
+  readonly servers: readonly [MatrixEntry<S>, ...MatrixEntry<S>[]];
+  readonly consumers: readonly [MatrixEntry<C>, ...MatrixEntry<C>[]];
   readonly check: (pair: {
     readonly server: MatrixEntry<S>;
     readonly consumer: MatrixEntry<C>;
@@ -27,11 +29,14 @@ export async function runContractMatrix<S, C>({
   consumers,
   check,
 }: ContractMatrix<S, C>): Promise<ContractMatrixResult[]> {
+  if (typeof check !== "function") {
+    throw new ContractConfigurationError("matrix", "check", "A contract matrix requires a check function");
+  }
   if (new Set(servers.map(({ name }) => name)).size !== servers.length) {
-    throw new TypeError("Server names must be unique");
+    throw new ContractConfigurationError("matrix", "servers", "Server names must be unique");
   }
   if (new Set(consumers.map(({ name }) => name)).size !== consumers.length) {
-    throw new TypeError("Consumer names must be unique");
+    throw new ContractConfigurationError("matrix", "consumers", "Consumer names must be unique");
   }
 
   const results: ContractMatrixResult[] = [];

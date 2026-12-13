@@ -365,7 +365,7 @@ Rust 예제의 `PATCH /documents/42`는 `summary`를 생략하면 원래 값 `"I
 - name: Install dependencies
   run: pnpm install --frozen-lockfile --ignore-scripts
 
-- name: Verify installed types and test the real Rust servers
+- name: Verify installed types, Rust contracts, and deployment combinations
   shell: bash
   env:
     TYPESCRIPT_COMPAT_VERSION: '7.0.2'
@@ -373,6 +373,8 @@ Rust 예제의 `PATCH /documents/42`는 `summary`를 생략하면 원래 값 `"I
 ```
 
 [`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. CI는 같은 설치본과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 각각 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 저장소 루트에서 `TYPESCRIPT_COMPAT_VERSION=7.0.2 pnpm test:example`로 같은 검사를 실행할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+Actions의 **Summary**에는 배포 정책의 판정과 실패한 Rust·TypeScript 조합이 표시됩니다. 각 행에서 필수 여부, 실패한 단계, 오류 코드와 HTTP 상태를 확인할 수 있습니다. 기본 정책의 선택 조합 실패는 요약에 남고 잡은 통과합니다. `REQUIRE_SERVER_ROLLBACK=1`에서 롤백 필수 조합이 실패하면 잡도 실패합니다. 서버가 주소를 내기 전에 종료되거나 기동 대기 시간이 지나면 별도의 **Rust server startup failed** 요약을 씁니다. [GitHub Actions 작업 요약](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [요약 생성 코드](examples/rust/consumer/deployment-summary.ts)
 
 ### 두 레지스트리의 게시본 확인
 
@@ -411,8 +413,43 @@ await runContractScenario({
 });
 ```
 
-헤더가 없으면 시나리오 리포트에 `MISSING_RESPONSE_HEADER`, 값이 다르면 `UNEXPECTED_RESPONSE_HEADER`가 기록됩니다. 두 경우 모두 `headerName`을 확인할 수 있고 실제 값과 기대 값은 리포트에서 빠집니다. [헤더 검사와 로그 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+헤더가 없으면 시나리오 리포트에 `MISSING_RESPONSE_HEADER`, 값이 다르면 `UNEXPECTED_RESPONSE_HEADER`가 기록됩니다. `code`와 `headerName`은 첫 위반을 나타냅니다. 위반이 둘 이상이면 `headerFailures`에서 각 헤더 이름과 오류 코드를 확인할 수 있습니다. 실제 값과 기대 값은 리포트에서 빠집니다. [헤더 검사와 로그 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+
+#### 파싱 결과의 동작 검사 (v0.1.7)
+
+JSON 시나리오에 `assertResponse`를 추가하면 파서의 반환 타입을 그대로 사용해 앱이 의존하는 값을 검사할 수 있습니다. 콜백에서 조건을 단언하고 실패하면 오류를 던집니다. 라이브러리가 비동기 콜백의 완료도 기다리며, 응답 헤더 계약이 있으면 헤더를 먼저 확인합니다.
+
+```ts
+await runContractScenario({
+  name: "Todo 완료 상태 유지",
+  client: api,
+  request: { path: "/todos", expectedStatus: 200 },
+  body: "json",
+  parse: parseTodos,
+  assertResponse(todos) {
+    assert.deepEqual(todos.map((todo) => todo.completed), [true, false]);
+  },
+});
+```
+
+계약 실패는 `JsonContractScenarioError`의 `failure` 속성으로 읽을 수 있습니다. 동작 단언이 실패하면 `code: "RESPONSE_ASSERTION_FAILED"`와 `phase: "assertion"`이 표시됩니다. `message`에도 같은 정보가 JSON으로 들어갑니다. 콜백의 메시지·원인·응답 값은 리포트에서 빠지며, 요청 경로에 ID가 있으면 `report.pathTemplate`으로 표시할 경로를 지정할 수 있습니다. [파싱 결과와 리포트 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+
+파서 누락, 잘못된 본문 모드와 기대 헤더 등 시나리오의 설정 오류는 요청 전에 `ContractConfigurationError`를 던집니다. `TypeError`로 처리할 수 있으며, 구조화된 보고서에서는 `code: "INVALID_CONTRACT_CONFIGURATION"`, `phase: "configuration"`, 설정 범위인 `scope`와 수정할 항목인 `field`를 확인합니다. 예를 들어 JSON 시나리오에서 파서가 누락되면 `scope: "scenario"`, `field: "parse"`가 기록됩니다. 흐름의 단계 설정과 매트릭스의 이름 중복·잘못된 `ok` 값도 같은 코드로 분류합니다. [설정 오류와 보고서 테스트](examples/rust/consumer/flow.test.ts)
+
+#### 여러 요청 단계와 CI 보고서 (v0.1.7)
+
+`runContractFlow([{ name, run }, ...])`는 단계 이름을 검증하고 요청을 순서대로 실행합니다. 모든 단계가 통과하면 결과를 반환합니다. 실패하면 `ContractFlowError.result`에 현재 단계의 실패와 이후 단계의 `skipped`가 남습니다. `runContractMatrix()` 안에서 호출하면 `checkRequiredContractPairs()`가 실제 단계와 시나리오 실패 코드를 보존합니다.
+
+`createContractReport(results, required)`는 조합별 상태와 통과·실패·미실행 건수를 반환합니다. 필수 조합의 실패·누락·중복이 있으면 `report.ok`가 `false`입니다. 선택 조합도 집계에 포함됩니다. 실패한 흐름의 단계 목록도 함께 제공하므로 CI에서 어느 요청이 실패했는지 확인할 수 있습니다. [단계 및 매트릭스 테스트](examples/rust/consumer/flow.test.ts)
+
+배포 정책 예제에 `CONTRACT_REPORT_FILE=contract-report.json`을 설정하면 종료 코드와 함께 JSON 파일을 얻을 수 있습니다. 예제를 직접 실행할 때는 `CONTRACT_SUMMARY_FILE`에 Markdown 요약 경로를 지정할 수 있습니다. [CI 보고서 예제](examples/rust/consumer/deployment-policy-example.ts)
 
 ## 브라우저 데모
 
-의존성을 설치한 뒤 `pnpm demo`를 실행하고 터미널에 출력된 주소를 엽니다. 정상 응답과 필드 이름 변경의 결과를 화면에서 비교할 수 있습니다.
+의존성을 설치한 뒤 `pnpm demo`를 실행하고 터미널에 출력된 주소를 엽니다. 기존 TypeScript 파서로 Rust의 구버전과 변경된 응답을 읽어 앱의 이메일 알림 상태와 배포 기준을 표시합니다. `theme`을 추가하면 알림이 계속 꺼져 있어 세 단계가 통과합니다. 알림 필드 이름을 바꾸면 HTTP `200`을 받고도 기존 파서가 기본값을 적용해 알림이 켜집니다. 이 조합은 동작 검증에 실패하고 다음 단계는 미실행입니다. 두 조합의 CI 보고서 JSON도 화면에서 펼쳐 볼 수 있습니다.
+
+**배포 순서와 롤백 판단**은 브라우저에서 한 Rust 서버의 `/v1/preferences`와 `/v2/preferences`를 기존 앱·새 앱 파서와 조합해 네 가지로 검사합니다. 서버 선배포에 필요한 3개 조합과 서버만 롤백할 때 필요한 추가 조합을 비교합니다. CLI 예제와 같은 필수 조합을 사용하고 두 정책의 CI 보고서 JSON을 펼쳐 볼 수 있습니다. [브라우저 예제](examples/rust/web/deployment-demo.ts)
+
+**오류 시나리오 선택 실행**에서는 상태 코드 불일치, 응답 형식 불일치, 깨진 JSON, `Location` 누락을 각각 실제 Rust 요청으로 확인합니다. 결과는 기대값, 관찰값, 실패 원인을 보여 줍니다. 오류 코드와 실제 상태가 준비한 사례에 맞으면 **예상대로 검출**로 표시됩니다.
+
+캐시 헤더 시나리오에서는 `ETag`와 `Cache-Control`의 동시 누락, `ETag` 누락과 `Cache-Control` 값 불일치를 비교할 수 있습니다. **헤더별 결과**에서 한 응답에 포함된 모든 위반을 확인합니다.

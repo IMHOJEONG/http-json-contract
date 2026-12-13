@@ -1,6 +1,8 @@
+import { ContractConfigurationError } from "./configuration.js";
 import type { ContractMatrixPair, ContractMatrixResult } from "./matrix.js";
 import { SchemaJsonSyntaxError, SchemaValidationError } from "./schema.js";
 
+export { ContractConfigurationError } from "./configuration.js";
 export { runContractMatrix, type ContractMatrixPair, type ContractMatrixResult } from "./matrix.js";
 export { parseWithSchema, type JsonContractSchema } from "./schema.js";
 
@@ -112,6 +114,13 @@ export type JsonContractFailure =
   | { readonly testName: string; readonly code: "UNKNOWN_ERROR" }
   | {
     readonly testName: string;
+    readonly code: "INVALID_CONTRACT_CONFIGURATION";
+    readonly phase: "configuration";
+    readonly scope: ContractConfigurationError["scope"];
+    readonly field: ContractConfigurationError["field"];
+  }
+  | {
+    readonly testName: string;
     readonly code: JsonContractErrorCode;
     readonly method: string;
     readonly path: string;
@@ -123,6 +132,33 @@ export type JsonContractFailure =
     readonly aborted?: true;
   };
 
+export interface ContractResponseHeaderFailure {
+  readonly code: "MISSING_RESPONSE_HEADER" | "UNEXPECTED_RESPONSE_HEADER";
+  readonly headerName: string;
+}
+
+export type JsonContractScenarioFailure = JsonContractFailure | ({
+  readonly testName: string;
+  readonly method: string;
+  readonly path: string;
+  readonly expectedStatus: number;
+  readonly status: number;
+} & (
+  | (ContractResponseHeaderFailure & { readonly headerFailures?: readonly ContractResponseHeaderFailure[] })
+  | { readonly code: "RESPONSE_ASSERTION_FAILED"; readonly phase: "assertion" }
+));
+
+export class JsonContractScenarioError extends Error {
+  readonly failure: JsonContractScenarioFailure;
+
+  constructor(failure: JsonContractScenarioFailure) {
+    const report = summarizeScenarioFailure(failure);
+    super(JSON.stringify(report));
+    this.name = "JsonContractScenarioError";
+    this.failure = report;
+  }
+}
+
 export interface JsonContractFailureOptions {
   /** A static route template, such as `/todos/:id`, to display in place of the request path. */
   readonly pathTemplate?: string;
@@ -132,10 +168,10 @@ export interface JsonContractFailureOptions {
   readonly allowedFieldPaths?: readonly string[];
 }
 
-function selectFieldPaths(paths: readonly string[], allowed: readonly string[]): string[] {
+function selectFieldPaths(paths: readonly string[], allowed: readonly string[], alreadyReported = false): string[] {
   const matchingPaths = new Set(paths);
   return [...new Set(allowed)].filter((path) => {
-    if (!path.includes("[*]")) return matchingPaths.has(path);
+    if (!path.includes("[*]") || (alreadyReported && matchingPaths.has(path))) return matchingPaths.has(path);
     const escaped = path.split("[*]").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const pattern = new RegExp(`^${escaped.join(String.raw`\[\d+\]`)}$`);
     return paths.some((actual) => pattern.test(actual));
@@ -152,6 +188,9 @@ export function formatContractFailure(
   error: unknown,
   { pathTemplate, includeFieldPaths = true, allowedFieldPaths }: JsonContractFailureOptions = {},
 ): JsonContractFailure {
+  if (error instanceof ContractConfigurationError) {
+    return { testName, code: error.code, phase: "configuration", scope: error.scope, field: error.field };
+  }
   if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
   const paths = includeFieldPaths && error.cause instanceof SchemaValidationError
     ? error.cause.paths
@@ -171,7 +210,7 @@ export function formatContractFailure(
   };
 }
 
-export type JsonContractScenario = {
+export type JsonContractScenario<T = unknown> = {
   readonly name: string;
   readonly client: Pick<JsonContractRequestClient, "request" | "requestWithoutBody">;
   readonly request: JsonContractRequest & { readonly expectedStatus: number };
@@ -179,7 +218,8 @@ export type JsonContractScenario = {
 } & (
   | {
     readonly body: "json";
-    readonly parse: (body: string) => unknown;
+    readonly parse: (body: string) => T | Promise<T>;
+    readonly assertResponse?: (data: NoInfer<T>) => void | Promise<void>;
   } & (
     | { readonly expectedResponseHeaders?: never }
     | {
@@ -190,6 +230,7 @@ export type JsonContractScenario = {
   | {
     readonly body: "empty";
     readonly parse?: never;
+    readonly assertResponse?: never;
     readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
   }
 );
@@ -201,77 +242,288 @@ function isFinalHttpStatus(status: number): boolean {
 function prepareExpectedResponseHeaders(input: Readonly<Record<string, string>>): Headers {
   const headers = new Headers();
   if (typeof input !== "object" || input === null || Array.isArray(input) || input instanceof Headers) {
-    throw new TypeError("Expected response headers must be a record of names and values");
+    throw new ContractConfigurationError("scenario", "expectedResponseHeaders", "Expected response headers must be a record of names and values");
   }
   for (const [name, value] of Object.entries(input)) {
-    if (typeof value !== "string") throw new TypeError("Expected response header values must be strings");
+    if (typeof value !== "string") {
+      throw new ContractConfigurationError("scenario", "expectedResponseHeaders", "Expected response header values must be strings");
+    }
     try {
       if (headers.has(name)) throw new TypeError();
       headers.set(name, value);
     } catch {
-      throw new TypeError("Expected response headers must have valid, unique names and valid values");
+      throw new ContractConfigurationError("scenario", "expectedResponseHeaders", "Expected response headers must have valid, unique names and valid values");
     }
   }
   return headers;
 }
 
 /** Check one HTTP response and throw a formatted failure for the test runner. */
-export async function runContractScenario(scenario: JsonContractScenario): Promise<void> {
+export async function runContractScenario<T>(scenario: JsonContractScenario<T>): Promise<void> {
+  if (typeof scenario?.request !== "object" || scenario.request === null) {
+    throw new ContractConfigurationError("scenario", "request", "A contract scenario requires request options");
+  }
   if (!isFinalHttpStatus(scenario.request.expectedStatus)) {
-    throw new TypeError("A contract scenario requires an explicit HTTP status from 200 through 599");
+    throw new ContractConfigurationError("scenario", "expectedStatus", "A contract scenario requires an explicit HTTP status from 200 through 599");
   }
   if (scenario.body !== "json" && scenario.body !== "empty") {
-    throw new TypeError('A contract scenario body must be "json" or "empty"');
+    throw new ContractConfigurationError("scenario", "body", 'A contract scenario body must be "json" or "empty"');
   }
   if (scenario.body === "json" && typeof scenario.parse !== "function") {
-    throw new TypeError("A JSON contract scenario requires a parser");
+    throw new ContractConfigurationError("scenario", "parse", "A JSON contract scenario requires a parser");
   }
   if (scenario.body === "empty" && scenario.parse !== undefined) {
-    throw new TypeError("An empty-body contract scenario cannot have a parser");
+    throw new ContractConfigurationError("scenario", "parse", "An empty-body contract scenario cannot have a parser");
+  }
+  if (scenario.assertResponse !== undefined &&
+      (scenario.body !== "json" || typeof scenario.assertResponse !== "function")) {
+    throw new ContractConfigurationError("scenario", "assertResponse", "A response assertion requires a JSON scenario and a function");
   }
   const expectedHeaders = scenario.expectedResponseHeaders === undefined
     ? undefined
     : prepareExpectedResponseHeaders(scenario.expectedResponseHeaders);
   if (scenario.body === "json" && scenario.expectedResponseHeaders !== undefined &&
-      typeof scenario.client.requestWithMetadata !== "function") {
-    throw new TypeError("A JSON scenario with expected response headers requires requestWithMetadata");
+      typeof scenario.client?.requestWithMetadata !== "function") {
+    throw new ContractConfigurationError("scenario", "client", "A JSON scenario with expected response headers requires requestWithMetadata");
+  }
+  if (scenario.body === "empty" && typeof scenario.client?.requestWithoutBody !== "function") {
+    throw new ContractConfigurationError("scenario", "client", "An empty-body contract scenario requires requestWithoutBody");
+  }
+  if (scenario.body === "json" && scenario.expectedResponseHeaders === undefined &&
+      typeof scenario.client?.request !== "function") {
+    throw new ContractConfigurationError("scenario", "client", "A JSON contract scenario requires request");
   }
 
-  let response: JsonContractResponseMetadata;
-  try {
-    if (scenario.body === "empty") {
-      response = await scenario.client.requestWithoutBody(scenario.request);
-    } else if (scenario.expectedResponseHeaders !== undefined) {
-      response = await scenario.client.requestWithMetadata(scenario.request, scenario.parse);
-    } else {
-      await scenario.client.request(scenario.request, scenario.parse);
-      return;
+  const details = <Code extends string>(code: Code, status: number) => ({
+    testName: scenario.name,
+    code,
+    method: scenario.request.method ?? "GET",
+    path: reportPath(scenario.request.path, scenario.report?.pathTemplate),
+    expectedStatus: scenario.request.expectedStatus,
+    status,
+  });
+
+  async function requestResponse<R>(request: () => Promise<R>): Promise<R> {
+    try {
+      return await request();
+    } catch (error) {
+      throw new JsonContractScenarioError(formatContractFailure(scenario.name, error, scenario.report));
     }
-  } catch (error) {
-    throw new Error(JSON.stringify(formatContractFailure(scenario.name, error, scenario.report)));
   }
 
-  if (expectedHeaders === undefined) return;
-  for (const [headerName, expected] of expectedHeaders) {
-    const actual = response.headers.get(headerName);
-    if (actual === expected) continue;
-    throw new Error(JSON.stringify({
-      testName: scenario.name,
-      code: actual === null ? "MISSING_RESPONSE_HEADER" : "UNEXPECTED_RESPONSE_HEADER",
-      method: scenario.request.method ?? "GET",
-      path: reportPath(scenario.request.path, scenario.report?.pathTemplate),
-      expectedStatus: scenario.request.expectedStatus,
-      status: response.status,
-      headerName,
-    }));
+  function checkHeaders(response: JsonContractResponseMetadata) {
+    if (expectedHeaders === undefined) return;
+    const headerFailures: ContractResponseHeaderFailure[] = [];
+    for (const [headerName, expected] of expectedHeaders) {
+      const actual = response.headers.get(headerName);
+      if (actual === expected) continue;
+      headerFailures.push({
+        code: actual === null ? "MISSING_RESPONSE_HEADER" : "UNEXPECTED_RESPONSE_HEADER",
+        headerName,
+      });
+    }
+    const [first] = headerFailures;
+    if (first) {
+      throw new JsonContractScenarioError({
+        ...details(first.code, response.status),
+        headerName: first.headerName,
+        ...(headerFailures.length > 1 ? { headerFailures } : {}),
+      });
+    }
   }
+
+  if (scenario.body === "empty") {
+    checkHeaders(await requestResponse(() => scenario.client.requestWithoutBody(scenario.request)));
+    return;
+  }
+
+  const { request, parse, assertResponse } = scenario;
+  let data: T;
+  let status = request.expectedStatus;
+  if (scenario.expectedResponseHeaders !== undefined) {
+    const { client } = scenario;
+    const response = await requestResponse(() => client.requestWithMetadata(request, parse));
+    checkHeaders(response);
+    ({ data, status } = response);
+  } else {
+    data = await requestResponse(() => scenario.client.request(request, parse));
+  }
+
+  if (assertResponse === undefined) return;
+  try {
+    const result = await assertResponse(data);
+    if (result !== undefined) throw new TypeError("A response assertion must return void");
+  } catch {
+    throw new JsonContractScenarioError({
+      ...details("RESPONSE_ASSERTION_FAILED", status),
+      phase: "assertion",
+    });
+  }
+}
+
+export interface ContractFlowStep {
+  readonly name: string;
+  readonly run: () => void | Promise<void>;
+}
+
+export type ContractFlowStepResult =
+  | { readonly name: string; readonly status: "passed" | "skipped" }
+  | { readonly name: string; readonly status: "failed"; readonly failure: JsonContractScenarioFailure };
+
+interface ContractResultCounts {
+  readonly passed: number;
+  readonly failed: number;
+  readonly skipped: number;
+}
+
+export interface ContractFlowResult {
+  readonly ok: boolean;
+  readonly steps: readonly ContractFlowStepResult[];
+  readonly summary: ContractResultCounts;
+}
+
+export class ContractFlowError extends Error {
+  constructor(readonly result: ContractFlowResult) {
+    super(JSON.stringify(result));
+    this.name = "ContractFlowError";
+  }
+}
+
+function summarizeScenarioFailure(
+  failure: JsonContractScenarioFailure,
+  options: JsonContractFailureOptions = {},
+): JsonContractScenarioFailure {
+  if (failure.code === "UNKNOWN_ERROR") return { testName: failure.testName, code: failure.code };
+  if (failure.code === "INVALID_CONTRACT_CONFIGURATION") {
+    const { testName, code, phase, scope, field } = failure;
+    return { testName, code, phase, scope, field };
+  }
+  const details = <Code extends string>(code: Code) => ({
+    testName: failure.testName,
+    code,
+    method: failure.method,
+    path: reportPath(failure.path, options.pathTemplate),
+  });
+  const { expectedStatus } = failure;
+  if ("headerName" in failure) {
+    const headerFailures = failure.headerFailures?.map(({ code, headerName }) => ({ code, headerName }));
+    return {
+      ...details(failure.code), expectedStatus, status: failure.status, headerName: failure.headerName,
+      ...(headerFailures === undefined ? {} : { headerFailures }),
+    };
+  }
+  if (failure.code === "RESPONSE_ASSERTION_FAILED") {
+    return { ...details(failure.code), expectedStatus, status: failure.status, phase: "assertion" };
+  }
+
+  const paths = options.includeFieldPaths === false ? undefined : failure.fieldPaths;
+  const fieldPaths = paths && options.allowedFieldPaths
+    ? selectFieldPaths(paths, options.allowedFieldPaths, true)
+    : paths;
+  return {
+    ...details(failure.code),
+    origin: failure.origin,
+    expectedStatus,
+    status: failure.status,
+    ...(failure.phase === undefined ? {} : { phase: failure.phase }),
+    ...(fieldPaths === undefined ? {} : { fieldPaths }),
+    ...(failure.aborted ? { aborted: true } : {}),
+  };
+}
+
+function resolveScenarioFailure(name: string, error: unknown, options?: JsonContractFailureOptions) {
+  return error instanceof JsonContractScenarioError
+    ? summarizeScenarioFailure(error.failure, options)
+    : formatContractFailure(name, error, options);
+}
+
+/** Execute in order and keep later steps visible as skipped if a step fails. */
+export async function runContractFlow(
+  steps: readonly ContractFlowStep[],
+  options?: JsonContractFailureOptions,
+): Promise<ContractFlowResult> {
+  if (!Array.isArray(steps) || steps.length === 0 ||
+      [...steps].some((step) => typeof step?.name !== "string" || !step.name.trim() || typeof step.run !== "function")) {
+    throw new ContractConfigurationError("flow", "steps", "A contract flow requires uniquely named steps with a run function");
+  }
+  const names = steps.map(({ name }) => name);
+  if (new Set(names).size !== names.length) {
+    throw new ContractConfigurationError("flow", "steps", "A contract flow requires uniquely named steps with a run function");
+  }
+
+  const results: ContractFlowStepResult[] = [];
+  for (const [index, { name, run }] of steps.entries()) {
+    try {
+      await run();
+      results.push({ name, status: "passed" });
+    } catch (error) {
+      results.push({ name, status: "failed", failure: resolveScenarioFailure(name, error, options) });
+      const skipped = names.slice(index + 1);
+      results.push(...skipped.map((name) => ({ name, status: "skipped" as const })));
+      throw new ContractFlowError({
+        ok: false, steps: results, summary: { passed: index, failed: 1, skipped: skipped.length },
+      });
+    }
+  }
+  return { ok: true, steps: results, summary: { passed: results.length, failed: 0, skipped: 0 } };
 }
 
 export type RequiredContractPairFailure = ContractMatrixPair & (
   | { readonly kind: "missing" }
   | { readonly kind: "ambiguous" }
-  | { readonly kind: "failed"; readonly failure: JsonContractFailure }
+  | {
+    readonly kind: "failed";
+    readonly failure: JsonContractScenarioFailure;
+    readonly steps?: readonly ContractFlowStepResult[];
+  }
 );
+
+type ReportedPair = RequiredContractPairFailure | (ContractMatrixPair & { readonly kind: "passed" });
+
+export interface ContractReport {
+  readonly version: 1;
+  readonly ok: boolean;
+  readonly summary: ContractResultCounts;
+  readonly pairs: readonly (ReportedPair & { readonly required: boolean })[];
+}
+
+const pairKey = ({ server, consumer }: ContractMatrixPair) => JSON.stringify([server, consumer]);
+
+function indexMatrixResults(results: readonly ContractMatrixResult[]) {
+  const indexed = new Map<string, ContractMatrixResult | "ambiguous">();
+  for (const result of results) {
+    if (typeof result?.ok !== "boolean") {
+      throw new ContractConfigurationError("matrix", "results", "Contract matrix result ok must be a boolean");
+    }
+    const key = pairKey(result);
+    indexed.set(key, indexed.has(key) ? "ambiguous" : result);
+  }
+  return indexed;
+}
+
+function reportPair(
+  results: ReadonlyMap<string, ContractMatrixResult | "ambiguous">,
+  { server, consumer }: ContractMatrixPair,
+  options?: JsonContractFailureOptions,
+): ReportedPair {
+  const pair = { server, consumer };
+  const result = results.get(pairKey(pair));
+  if (!result) return { ...pair, kind: "missing" };
+  if (result === "ambiguous") return { ...pair, kind: "ambiguous" };
+  if (result.ok) return { ...pair, kind: "passed" };
+
+  const name = `${server} × ${consumer}`;
+  if (result.error instanceof ContractFlowError) {
+    const steps: ContractFlowStepResult[] = result.error.result.steps.map((step) =>
+      step.status === "failed"
+        ? { name: step.name, status: step.status, failure: summarizeScenarioFailure(step.failure, options) }
+        : { name: step.name, status: step.status },
+    );
+    const failed = steps.find((step) => step.status === "failed");
+    return { ...pair, kind: "failed", failure: failed?.failure ?? { testName: name, code: "UNKNOWN_ERROR" }, steps };
+  }
+  return { ...pair, kind: "failed", failure: resolveScenarioFailure(name, result.error, options) };
+}
 
 /** Report missing, ambiguous, and failed required pairs in the requested order. */
 export function checkRequiredContractPairs(
@@ -279,23 +531,29 @@ export function checkRequiredContractPairs(
   required: readonly ContractMatrixPair[],
   options?: JsonContractFailureOptions,
 ): RequiredContractPairFailure[] {
-  if (results.some(({ ok }) => typeof ok !== "boolean")) {
-    throw new TypeError("Contract matrix result ok must be a boolean");
-  }
+  const indexed = indexMatrixResults(results);
+  return required.map((pair) => reportPair(indexed, pair, options)).filter((pair) => pair.kind !== "passed");
+}
 
-  const failures: RequiredContractPairFailure[] = [];
-  for (const { server, consumer } of required) {
-    const [result, duplicate] = results.filter((item) => item.server === server && item.consumer === consumer);
-    if (!result) {
-      failures.push({ server, consumer, kind: "missing" });
-    } else if (duplicate) {
-      failures.push({ server, consumer, kind: "ambiguous" });
-    } else if (!result.ok) {
-      const failure = formatContractFailure(`${server} × ${consumer}`, result.error, options);
-      failures.push({ server, consumer, kind: "failed", failure });
-    }
+/** Produce a JSON-safe report for CI. Missing required pairs count as skipped and fail the policy. */
+export function createContractReport(
+  results: readonly ContractMatrixResult[],
+  required: readonly ContractMatrixPair[],
+  options?: JsonContractFailureOptions,
+): ContractReport {
+  const indexed = indexMatrixResults(results);
+  const requiredKeys = new Set(required.map(pairKey));
+  const uniquePairs = new Map([...required, ...results].map((pair) => [pairKey(pair), pair]));
+  const pairs = [...uniquePairs].map(([id, pair]) => ({
+    ...reportPair(indexed, pair, options), required: requiredKeys.has(id),
+  }));
+  const summary = { passed: 0, failed: 0, skipped: 0 };
+  for (const { kind } of pairs) {
+    if (kind === "passed") summary.passed++;
+    else if (kind === "missing") summary.skipped++;
+    else summary.failed++;
   }
-  return failures;
+  return { version: 1, ok: pairs.every((pair) => !pair.required || pair.kind === "passed"), summary, pairs };
 }
 
 const httpToken = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";

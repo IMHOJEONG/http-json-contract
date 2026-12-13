@@ -12,8 +12,8 @@
     <header class="intro">
       <div class="intro-copy">
         <p class="stack"><span>Rust</span><span class="stack-arrow" aria-hidden="true">↔</span><span>TypeScript</span><span class="stack-protocol">HTTP JSON</span></p>
-        <h1>계약 테스트 데모</h1>
-        <p>같은 TypeScript 파서로 두 Rust 응답을 읽고,<br class="wide-break"> 앱이 사용하는 값이 그대로인지 확인합니다.</p>
+        <h1>Rust 서버를 바꿔도 기존 앱이 그대로 동작할까?</h1>
+        <p>실제 HTTP 응답을 같은 TypeScript 파서로 읽고, 앱의 이메일 알림 상태와 배포 기준을 확인합니다.</p>
       </div>
       <button type="button" class="primary" id="run-all"><span aria-hidden="true">▶</span> 두 시나리오 실행</button>
     </header>
@@ -24,22 +24,21 @@
       <section class="scenario" id="normal" aria-labelledby="normal-title">
         <div class="scenario-head">
           <div>
-            <h2 id="normal-title">정상 응답</h2>
-            <p>Rust가 기존 필드 이름을 유지합니다.</p>
+            <h2 id="normal-title">필드 추가</h2>
+            <p>Rust 응답에 <code>theme</code>이 추가됩니다.</p>
           </div>
-          <button type="button" class="secondary" data-run aria-label="정상 응답만 실행">실행</button>
+          <button type="button" class="secondary" data-run aria-label="필드 추가만 실행">실행</button>
         </div>
         <div data-results aria-busy="false">
           <div class="result-band" data-band>
-            <strong class="score" data-score>—</strong>
+            <strong data-decision>실행 전</strong>
             <span data-state>실행 전</span>
           </div>
-          <ul class="checks" role="list" data-checks></ul>
-          <p class="error-message" data-error hidden></p>
-          <details class="response" data-response hidden open>
-            <summary>알림 설정 응답 JSON</summary>
-            <pre><code data-json></code></pre>
-          </details>
+          <dl class="app-states" aria-label="기존 앱의 이메일 알림">
+            <div><dt>변경 전</dt><dd data-before>—</dd></div>
+            <div><dt>변경 후</dt><dd data-after>—</dd></div>
+          </dl>
+          <ol class="checks" role="list" data-checks></ol>
         </div>
       </section>
 
@@ -47,24 +46,110 @@
         <div class="scenario-head">
           <div>
             <h2 id="renamed-title">필드 이름 변경</h2>
-            <p>알림 필드가 <code>email_notifications</code>로 바뀝니다.</p>
+            <p><code>emailNotifications</code>가 <code>email_notifications</code>로 바뀝니다.</p>
           </div>
           <button type="button" class="secondary" data-run aria-label="필드 이름 변경만 실행">실행</button>
         </div>
         <div data-results aria-busy="false">
           <div class="result-band" data-band>
-            <strong class="score" data-score>—</strong>
+            <strong data-decision>실행 전</strong>
             <span data-state>실행 전</span>
           </div>
-          <ul class="checks" role="list" data-checks></ul>
-          <p class="error-message" data-error hidden></p>
-          <details class="response" data-response hidden open>
-            <summary>알림 설정 응답 JSON</summary>
-            <pre><code data-json></code></pre>
-          </details>
+          <dl class="app-states" aria-label="기존 앱의 이메일 알림">
+            <div><dt>변경 전</dt><dd data-before>—</dd></div>
+            <div><dt>변경 후</dt><dd data-after>—</dd></div>
+          </dl>
+          <ol class="checks" role="list" data-checks></ol>
         </div>
       </section>
     </div>
+
+    <section class="scenario deployment" id="deployment-matrix" aria-labelledby="deployment-title">
+      <div class="scenario-head">
+        <div>
+          <h2 id="deployment-title">배포 순서와 롤백 판단</h2>
+          <p>Rust v1·v2 응답을 기존 앱과 새 앱의 TypeScript 파서로 각각 검사합니다.</p>
+        </div>
+        <button type="button" class="secondary">네 조합 실행</button>
+      </div>
+      <p id="deployment-progress">실행 전</p>
+      <div id="deployment-results" hidden>
+        <div class="deployment-decisions">
+          <div class="result-band deployment-decision" data-policy="server-first">
+            <div>
+              <h3>서버 먼저 배포</h3>
+              <p data-count></p>
+            </div>
+            <strong data-verdict></strong>
+          </div>
+          <div class="result-band deployment-decision" data-policy="server-rollback">
+            <div>
+              <h3>서버 단독 롤백까지 지원</h3>
+              <p data-count></p>
+            </div>
+            <strong data-verdict></strong>
+          </div>
+        </div>
+        <table class="deployment-table" aria-describedby="deployment-explanation">
+          <caption>서버·앱 조합별 결과</caption>
+          <thead>
+            <tr>
+              <th scope="col">Rust 서버</th>
+              <th scope="col">기존 앱 <span>TypeScript v1</span></th>
+              <th scope="col">새 앱 <span>TypeScript v2</span></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p class="deployment-note" id="deployment-explanation">새 앱은 <code>theme</code>을 필수로 읽습니다. 서버만 v1으로 되돌리면 <code>theme</code>이 빠져 새 앱의 파서가 응답을 거부합니다.</p>
+        <details class="response">
+          <summary>배포 정책별 CI 보고서 JSON 펼치기</summary>
+          <pre><code id="deployment-json"></code></pre>
+        </details>
+      </div>
+    </section>
+
+    <section class="scenario failure-lab" id="failure-lab" aria-labelledby="failure-title">
+      <h2 id="failure-title">오류 시나리오 선택 실행</h2>
+      <form class="failure-picker" id="failure-picker">
+        <div class="failure-field">
+          <label for="failure-case">확인할 오류</label>
+          <select id="failure-case" name="scenario">
+            <option value="status">상태 코드 불일치</option>
+            <option value="mediaType">응답 형식 불일치</option>
+            <option value="json">깨진 JSON</option>
+            <option value="location">Location 누락</option>
+            <option value="cacheMissing">캐시 헤더 동시 누락</option>
+            <option value="cacheMixed">캐시 헤더 누락과 값 불일치</option>
+          </select>
+        </div>
+        <button class="secondary" type="submit">선택 실행</button>
+      </form>
+      <div id="failure-results" aria-busy="false">
+        <div class="result-band failure-verdict">
+          <strong id="failure-verdict">실행 전</strong>
+          <code id="failure-code" hidden></code>
+        </div>
+        <dl class="failure-details" id="failure-details" hidden>
+          <div><dt>기대값</dt><dd id="failure-expected"></dd></div>
+          <div><dt>실제값</dt><dd id="failure-actual"></dd></div>
+          <div><dt>실패 원인</dt><dd id="failure-reason"></dd></div>
+        </dl>
+        <div class="failure-headers" id="failure-headers" hidden>
+          <h3>헤더별 결과</h3>
+          <ul id="failure-header-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="scenario ci-results" aria-labelledby="ci-title">
+      <h2 id="ci-title">CI 보고서</h2>
+      <p id="ci-summary">실행 전</p>
+      <details class="response" id="ci-report" hidden>
+        <summary>보고서 JSON 펼치기</summary>
+        <pre><code id="ci-json"></code></pre>
+      </details>
+    </section>
 
     <footer class="endpoints">
       <span>Rust 엔드포인트</span>

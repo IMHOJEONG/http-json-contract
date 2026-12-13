@@ -1,7 +1,17 @@
-import { documentContracts, preferenceContract, type ContractCase } from "../consumer/contracts.ts";
+import { documentContracts, preferenceContract } from "../consumer/contracts.ts";
 import { parseDocuments } from "../consumer/documents.ts";
 import { parsePreferences } from "../consumer/preferences.ts";
-import { createJsonContractClient } from "../../../src/index.ts";
+import { setupDeploymentDemo } from "./deployment-demo.ts";
+import { setupFailureDemo } from "./failure-demo.ts";
+import {
+  ContractFlowError,
+  createContractReport,
+  createJsonContractClient,
+  runContractFlow,
+  runContractMatrix,
+  runContractScenario,
+  type ContractFlowResult,
+} from "../../../src/index.ts";
 
 const api = createJsonContractClient({ baseUrl: window.location.origin });
 
@@ -13,124 +23,189 @@ function requireElement<T extends Element>(selector: string, parent: ParentNode 
 
 const runAll = requireElement<HTMLButtonElement>("#run-all");
 const announcement = requireElement<HTMLParagraphElement>("#announcement");
-const scenarios = [
-  { id: "normal", name: "정상 응답", preferencesPath: "/preferences" },
-  { id: "renamed", name: "필드 이름 변경", preferencesPath: "/preferences?rename_field=true" },
-];
-let running = 0;
+const announce = (message: string) => { announcement.textContent = message; };
+setupDeploymentDemo(api, announce);
+setupFailureDemo(api, announce);
+const reportDetails = requireElement<HTMLDetailsElement>("#ci-report");
+const reportSummary = requireElement<HTMLParagraphElement>("#ci-summary");
+const reportJson = requireElement<HTMLElement>("#ci-json");
 
-function display(value: unknown) {
-  return value === undefined ? "누락" : JSON.stringify(value);
+const scenarios = [
+  { id: "normal", name: "필드 추가", preferencesPath: "/v2/preferences" },
+  { id: "renamed", name: "필드 이름 변경", preferencesPath: "/v2/preferences?rename_field=true" },
+] as const;
+type Scenario = (typeof scenarios)[number];
+
+const consumer = { name: "기존 TypeScript 파서", value: parsePreferences };
+const buttons = [runAll, ...scenarios.map(({ id }) => requireElement<HTMLButtonElement>("#" + id + " [data-run]"))];
+const stepLabels = { passed: "✓ 통과", failed: "× 실패", skipped: "— 미실행" };
+let running = false;
+
+function scenarioPanel(id: string) {
+  const panel = requireElement<HTMLElement>("#" + id);
+  return {
+    band: requireElement<HTMLElement>("[data-band]", panel),
+    decision: requireElement<HTMLElement>("[data-decision]", panel),
+    state: requireElement<HTMLElement>("[data-state]", panel),
+    before: requireElement<HTMLElement>("[data-before]", panel),
+    after: requireElement<HTMLElement>("[data-after]", panel),
+    steps: requireElement<HTMLOListElement>("[data-checks]", panel),
+    results: requireElement<HTMLElement>("[data-results]", panel),
+  };
 }
 
-function renderChecks(container: HTMLElement, checks: ContractCase[]) {
-  let failed = 0;
-  const rows = checks.map((check) => {
-    const problems = check.fields.filter((field) => field.actual !== field.expected);
-    const passed = problems.length === 0;
-    if (!passed) failed += 1;
+function renderFlow(panel: ReturnType<typeof scenarioPanel>, result: ContractFlowResult) {
+  const { band, decision, state, steps } = panel;
+  const { passed, failed, skipped } = result.summary;
+  band.dataset.tone = result.ok ? "pass" : "fail";
+  decision.textContent = result.ok ? "배포 기준 통과" : "배포 기준 미충족";
+  state.textContent = result.ok ? `${passed}단계 통과` : `${failed}개 실패 · ${skipped}개 미실행`;
 
-    const item = document.createElement("li");
-    item.className = "check";
-    item.dataset.tone = passed ? "pass" : "fail";
-
-    const title = document.createElement("span");
-    title.className = "check-name";
-    title.textContent = check.label;
-
-    const state = document.createElement("span");
-    state.className = "check-state";
-    state.textContent = passed ? "✓ 통과" : "× 실패";
-    item.append(title, state);
-
-    for (const field of problems) {
+  const rows = result.steps.map((step) => {
+    const row = document.createElement("li");
+    row.className = "check";
+    row.dataset.tone = step.status;
+    const name = document.createElement("span");
+    name.className = "check-name";
+    name.textContent = step.name;
+    const status = document.createElement("span");
+    status.className = "check-state";
+    status.textContent = stepLabels[step.status];
+    row.append(name, status);
+    if (step.status === "failed") {
       const detail = document.createElement("p");
       detail.className = "check-detail";
-      const name = document.createElement("code");
-      name.textContent = field.name;
-      detail.append(
-        name,
-        " · 기대 " + display(field.expected) + " / 실제 " + display(field.actual),
-      );
-      item.append(detail);
+      const code = document.createElement("code");
+      code.textContent = step.failure.code;
+      detail.append(code);
+      if ("status" in step.failure && step.failure.status !== undefined) {
+        detail.append(` · HTTP ${step.failure.status}`);
+      }
+      row.append(detail);
     }
-
-    return item;
+    return row;
   });
-
-  container.replaceChildren(...rows);
-  return { passed: checks.length - failed, failed };
+  steps.replaceChildren(...rows);
 }
 
-async function runScenario(scenario: (typeof scenarios)[number]) {
-  const panel = requireElement<HTMLElement>("#" + scenario.id);
-  const button = requireElement<HTMLButtonElement>("[data-run]", panel);
-  const results = requireElement<HTMLElement>("[data-results]", panel);
-  const band = requireElement<HTMLElement>("[data-band]", panel);
-  const score = requireElement<HTMLElement>("[data-score]", panel);
-  const state = requireElement<HTMLElement>("[data-state]", panel);
-  const checks = requireElement<HTMLElement>("[data-checks]", panel);
-  const error = requireElement<HTMLParagraphElement>("[data-error]", panel);
-  const response = requireElement<HTMLDetailsElement>("[data-response]", panel);
-  const json = requireElement<HTMLElement>("[data-json]", panel);
-
-  running += 1;
-  runAll.disabled = true;
-  button.disabled = true;
-  results.setAttribute("aria-busy", "true");
-  band.removeAttribute("data-tone");
-  score.textContent = "—";
-  state.textContent = "실행 중";
-  checks.replaceChildren();
-  error.hidden = true;
-  response.hidden = true;
-
+async function checkScenario(scenario: Scenario, parse: typeof parsePreferences) {
+  const panel = scenarioPanel(scenario.id);
   try {
-    let preferencesJson = "";
-    const [documents, preferences] = await Promise.all([
-      api.get("/documents", parseDocuments),
-      api.get(scenario.preferencesPath, (raw) => {
-        preferencesJson = raw;
-        return parsePreferences(raw);
-      }),
+    const result = await runContractFlow([
+      {
+        name: "문서 ID와 요약 확인",
+        run: () => runContractScenario({
+          name: "문서 데이터 유지",
+          client: api,
+          request: { path: "/documents", expectedStatus: 200 },
+          body: "json",
+          parse: parseDocuments,
+          assertResponse(documents) {
+            const fields = documentContracts(documents).flatMap((check) => check.fields);
+            if (fields.some(({ actual, expected }) => actual !== expected)) {
+              throw new Error("Document behavior changed");
+            }
+          },
+        }),
+      },
+      {
+        name: "알림 수신 거부 값 확인",
+        async run() {
+          const baseline = await api.get("/v1/preferences", parse);
+          panel.before.textContent = baseline.emailNotifications ? "알림 켜짐" : "알림 꺼짐";
+          if (preferenceContract(baseline).fields.some(({ actual, expected }) => actual !== expected)) {
+            throw new Error("Baseline preference behavior changed");
+          }
+          await runContractScenario({
+            name: "알림 수신 거부 유지",
+            client: api,
+            request: { path: scenario.preferencesPath, expectedStatus: 200 },
+            body: "json",
+            parse,
+            assertResponse(preferences) {
+              const notificationChanged = preferences.emailNotifications !== baseline.emailNotifications;
+              panel.after.textContent = preferences.emailNotifications ? "알림 켜짐" : "알림 꺼짐";
+              panel.after.dataset.changed = String(notificationChanged);
+              if (notificationChanged || preferences.locale !== baseline.locale) {
+                throw new Error("Preference behavior changed");
+              }
+            },
+          });
+        },
+      },
+      {
+        name: "문서 캐시 헤더 확인",
+        run: () => runContractScenario({
+          name: "문서 캐시 헤더 유지",
+          client: api,
+          request: { path: "/documents", method: "HEAD", expectedStatus: 200 },
+          body: "empty",
+          expectedResponseHeaders: { ETag: '"docs-v1"' },
+        }),
+      },
     ]);
-
-    const cases = [...documentContracts(documents), preferenceContract(preferences)];
-    const { passed, failed } = renderChecks(checks, cases);
-    score.textContent = passed + " / " + cases.length;
-    band.dataset.tone = failed ? "fail" : "pass";
-    state.textContent = failed ? failed + "개 실패" : "모두 통과";
-    json.textContent = JSON.stringify(JSON.parse(preferencesJson), null, 2);
-    response.hidden = false;
-
-    return scenario.name + " " + passed + "개 통과, " + failed + "개 실패";
-  } catch (cause) {
-    band.dataset.tone = "fail";
-    state.textContent = "실행 오류";
-    error.textContent = cause instanceof Error ? cause.message : String(cause);
-    error.hidden = false;
-    return scenario.name + " 실행 오류";
-  } finally {
-    results.setAttribute("aria-busy", "false");
-    button.disabled = false;
-    running -= 1;
-    runAll.disabled = running > 0;
+    renderFlow(panel, result);
+  } catch (error) {
+    if (error instanceof ContractFlowError) renderFlow(panel, error.result);
+    throw error;
   }
 }
 
-async function runBoth() {
+async function run(selected: readonly [Scenario, ...Scenario[]]) {
+  if (running) return;
+  running = true;
+  for (const button of buttons) button.setAttribute("aria-disabled", "true");
   announcement.textContent = "";
-  const results = await Promise.all(scenarios.map(runScenario));
-  announcement.textContent = results.join(". ");
+  reportDetails.hidden = true;
+  reportSummary.textContent = "실행 중";
+
+  for (const scenario of scenarios) {
+    const { band, decision, state, before, after, steps, results } = scenarioPanel(scenario.id);
+    const active = selected.includes(scenario);
+    results.setAttribute("aria-busy", String(active));
+    band.removeAttribute("data-tone");
+    decision.textContent = active ? "실행 중" : "미실행";
+    state.textContent = "";
+    before.textContent = "—";
+    after.textContent = "—";
+    after.removeAttribute("data-changed");
+    steps.replaceChildren();
+  }
+
+  try {
+    const [first, ...rest] = selected;
+    const entry = (value: Scenario) => ({ name: value.name, value });
+    const results = await runContractMatrix({
+      servers: [entry(first), ...rest.map(entry)],
+      consumers: [consumer],
+      check: ({ server, consumer }) => checkScenario(server.value, consumer.value),
+    });
+    const report = createContractReport(results, scenarios.map(({ name }) => ({
+      server: name, consumer: consumer.name,
+    })));
+    const { passed, failed, skipped } = report.summary;
+    const summary = `조합 ${passed}개 통과 · ${failed}개 실패 · ${skipped}개 미실행`;
+    reportSummary.textContent = summary;
+    reportJson.textContent = JSON.stringify(report, null, 2);
+    reportDetails.hidden = false;
+    announcement.textContent = selected.map(({ id, name }) => {
+      const { decision, before, after } = scenarioPanel(id);
+      return `${name}. ${decision.textContent}. 변경 전 ${before.textContent}, 변경 후 ${after.textContent}.`;
+    }).join(" ");
+  } catch {
+    reportSummary.textContent = "계약 테스트를 실행하지 못했습니다.";
+    announcement.textContent = reportSummary.textContent;
+  } finally {
+    for (const { id } of selected) scenarioPanel(id).results.setAttribute("aria-busy", "false");
+    for (const button of buttons) button.removeAttribute("aria-disabled");
+    running = false;
+  }
 }
 
-runAll.addEventListener("click", () => { void runBoth(); });
+runAll.addEventListener("click", () => { void run(scenarios); });
 for (const scenario of scenarios) {
   const button = requireElement<HTMLButtonElement>("#" + scenario.id + " [data-run]");
-  button.addEventListener("click", async () => {
-    announcement.textContent = "";
-    announcement.textContent = await runScenario(scenario);
-  });
+  button.addEventListener("click", () => { void run([scenario]); });
 }
 
-void runBoth();
+void run(scenarios);

@@ -23,9 +23,21 @@ async fn assets(Path(path): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/examples/rust/web/demo.js"),
         ),
+        "examples/rust/web/deployment-demo.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/examples/rust/web/deployment-demo.js"),
+        ),
+        "examples/rust/web/failure-demo.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/examples/rust/web/failure-demo.js"),
+        ),
         "examples/rust/consumer/contracts.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/examples/rust/consumer/contracts.js"),
+        ),
+        "examples/rust/consumer/deployment-policy.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/examples/rust/consumer/deployment-policy.js"),
         ),
         "examples/rust/consumer/documents.js" => (
             "text/javascript; charset=utf-8",
@@ -38,6 +50,10 @@ async fn assets(Path(path): Path<String>) -> Response {
         "src/index.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/src/index.js"),
+        ),
+        "src/configuration.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/src/configuration.js"),
         ),
         "src/matrix.js" => (
             "text/javascript; charset=utf-8",

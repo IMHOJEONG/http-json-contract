@@ -441,6 +441,74 @@ Node.js 26의 복합 신호 검사에서는 Windows 1,019 ms, macOS 1,003 ms, Li
 
 npm CLI 로그인과 게시용 2단계 인증을 거친 뒤 npm의 `latest` 태그가 `0.1.6`을 가리키는지 확인했습니다. 레지스트리 메타데이터의 SHA-512 무결성 값도 `main`에서 만든 게시용 tarball과 일치했습니다. 게시 직후 정확한 버전 조회가 `404`를 반환했으며, 설치 스크립트의 재시도 범위 안에서 공개 npm 설치를 완료했습니다.
 
+## v0.1.7 후보와 실제 웹 경계 계약
+
+| 우선순위 | 적용한 변경 | 확인하는 계약 |
+| --- | --- | --- |
+| P0 | `inside-next`의 Todo 워크플로에 실제 웹 인증 경로를 추가합니다. | 유효한 쿠키는 `200` JSON이고, 쿠키 누락·만료·잘못된 서명은 `401` JSON입니다. Next.js가 Gateway의 빈 `401`을 본문 파싱 전에 처리하고 테스트 토큰을 로그에 남기지 않는지 확인합니다. |
+| P1 | JSON 시나리오에 파서 결과 타입을 추론하는 `assertResponse`를 추가합니다. | Rust가 `priority`를 추가해도 통과하고, `completed` 이름 변경·문자열·`null`·누락은 JSON 파싱 후 동작 단언에서 검출합니다. 비동기 단언도 기다립니다. [응답 단언 회귀 테스트](../examples/rust/consumer/scenario.test.ts) |
+| P1 | `inside-next`의 실제 웹 경로에 생성·상태 변경·재조회 계약을 추가합니다. | 같은 Todo가 생성 직후 `false`이며 이후 `true → false`로 바뀌는지 별도의 GET으로 확인합니다. |
+| P2 | `JsonContractScenarioError.failure`로 구조화된 실패를 제공합니다. | 상태·필드·헤더 또는 단언 정보를 객체로 얻고 기존 JSON 메시지도 사용할 수 있습니다. 파서와 단언의 내부 오류, 실제 응답 값, 쿼리 값은 공개 리포트에 포함하지 않습니다. [시나리오 구현](../src/index.ts) |
+
+macOS arm64의 Node.js 26.8.1에서 v0.1.7 tarball을 별도 프로젝트에 설치했습니다. DOM 타입 없이 TypeScript 6.0.3·7.0.2를 검사하고 실제 Rust 서버를 포함한 테스트 120개를 통과했습니다. 강제 GC 24회 후 전송 신호 단독은 1,003 ms, 활성 호출자 신호를 추가한 경우는 1,002 ms에 타임아웃을 반환했습니다.
+
+`inside-next`는 공개 npm의 v0.1.6을 설치했습니다. TypeScript 5.9.3·7.0.2 타입 검사와 실제 Rust 응답 변형 2개, 실제 Next.js·Rust Gateway·PostgreSQL 경계 계약 6개를 로컬에서 통과했습니다. `inside-next` 워크플로의 새 경로는 로컬에서 확인했으며 원격 GitHub Actions에서 실행하기 전입니다.
+
+### 흐름·배포 조합·CI 보고서 연계
+
+`runContractFlow()`에서 실패한 단계의 시나리오 코드와 후속 미실행 단계를 기록합니다. 배포 매트릭스의 필수 조합을 요약할 때 `RESPONSE_ASSERTION_FAILED`와 실패 경로를 보존하며, 원본 예외와 응답 값은 복사하지 않습니다. `createContractReport()`는 조합별 결과와 통과·실패·미실행 건수를 JSON으로 내보냅니다. [흐름과 보고서 회귀 테스트](../examples/rust/consumer/flow.test.ts)
+
+실제 Rust 구·신 서버를 실행하는 배포 정책 예제에서 선택 조합 실패는 종료 코드 `0`, 같은 조합을 롤백 필수로 지정하면 종료 코드 `1`을 확인했습니다. 실패한 실행도 JSON 파일을 남기고 후속 단계가 `skipped`로 기록됩니다. macOS Node.js 26.8.1의 후보 설치본에서 TypeScript 6.0.3·7.0.2와 실제 Rust 서버를 포함한 테스트 125개가 통과했습니다. [CI 예제 회귀 테스트](../examples/rust/consumer/ci-examples.test.ts)
+
+### 계약 설정 오류 분류
+
+시나리오의 잘못된 설정, 흐름의 잘못된 단계, 배포 매트릭스의 잘못된 설정과 결과를 `ContractConfigurationError`로 분류합니다. `TypeError` 호환을 유지하고 보고서에는 `INVALID_CONTRACT_CONFIGURATION`, `phase: "configuration"`, `scope`, `field`를 기록합니다. 원본 오류 메시지나 잘못 입력된 헤더 값을 보고서에 복사하지 않습니다. 외부 코드가 따로 던진 `TypeError`는 기존 분류를 유지합니다. [시나리오 설정 회귀 테스트](../examples/rust/consumer/scenario.test.ts) · [보고서 회귀 테스트](../examples/rust/consumer/flow.test.ts)
+
+잘못된 시나리오 19가지에서 Fetch 호출 횟수가 0임을 확인했습니다. 흐름의 후속 단계가 미실행으로 기록되고, 최종 매트릭스 JSON에도 설정 코드와 필드가 유지됐습니다. macOS Node.js 26.8.1의 후보 설치본에서 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 서버를 포함한 테스트 130개가 통과했습니다.
+
+### 브라우저 오류 시나리오 비교
+
+로컬 Rust 데모에서 상태 불일치(`200` 기대, `503` 응답), 응답 형식 불일치(`200`과 `text/plain`), 깨진 JSON(`PARSER_ERROR`의 `json` 단계), `Location` 누락(`201` 응답)을 각각 선택해 실행했습니다. 네 사례 모두 예상한 오류로 분류됐고, 화면에 기대값·실제값·실패 원인이 표시됐습니다. [브라우저 실행 코드](../examples/rust/web/failure-demo.ts)
+
+### 한 응답의 여러 헤더 위반 검증
+
+한 응답에서 위반이 둘 이상이면 `headerFailures`에 헤더 이름과 오류 코드를 모두 담습니다. 첫 위반을 담던 `code`와 `headerName`도 계속 사용할 수 있습니다. 실제 Rust `HEAD` 응답의 `ETag`·`Cache-Control` 동시 누락과 두 헤더의 누락·값 불일치 혼합 사례에서 모든 위반이 CI 보고서에 남고 헤더 값은 빠지는지 확인했습니다. 후보 설치본의 TypeScript 6.0.3·7.0.2 타입 검사와 Rust 서버 테스트 132개가 통과했습니다. 브라우저의 단독 누락과 두 캐시 헤더 사례도 실행해 확인했습니다. [헤더 회귀 테스트](../examples/rust/consumer/scenario.test.ts) · [브라우저 실행 코드](../examples/rust/web/failure-demo.ts)
+
+### 브라우저에서 기존 앱 동작과 배포 기준 비교
+
+브라우저에서 실제 Rust의 구버전과 변경된 응답을 같은 TypeScript 파서로 각각 읽었습니다. `theme`을 추가한 응답은 알림 꺼짐을 유지해 배포 기준을 통과했습니다. 알림 필드 이름을 바꾼 응답은 HTTP `200`이면서도 파서가 기본값을 적용해 알림을 켰고, 동작 단언이 실패했습니다. 개별 실행에서는 선택하지 않은 시나리오가 미실행으로 표시됩니다. 두 시나리오 실행 시 화면과 CI 보고서에서 1개 통과·1개 실패를 확인했으며, 보고서에는 `RESPONSE_ASSERTION_FAILED`가 남고 요청 쿼리는 빠졌습니다. 로컬 macOS Node.js 26.8.1에서 후보 설치본 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 서버를 포함한 테스트 132개가 통과했습니다. [브라우저 비교 코드](../examples/rust/web/demo.ts)
+
+### inside-next 웹 경계에서 직접 작성한 테스트와 후보 설치본 비교
+
+로컬 `inside-next`의 `c0b3849` 기반 작업 트리를 복사해 Next.js `GET /api/todos` → Rust Gateway → Rust Todo 서비스 → PostgreSQL 구성을 실행했습니다. 두 방식에서 앱의 기존 Ky 파서와 체크박스 단언을 공유했습니다. 응답 필드 변형과 인증 처리 변경은 임시 복사본에만 넣었습니다.
+
+| 응답 변형 | 직접 작성한 `fetch`·Node 단언 | `http-json-contract` v0.1.7 후보 |
+| --- | --- | --- |
+| 정상 목록 또는 `priority`가 추가된 목록 | `200`과 기존 체크박스·토글 상태 통과 | 동일하게 통과 |
+| `completed`를 `is_completed`로 변경 | Node 단언이 어긋난 체크박스 동작을 표시 | `200` 응답에서 `RESPONSE_ASSERTION_FAILED`와 `phase: "assertion"` 기록 |
+| 만료 토큰으로 요청 | Rust Gateway의 빈 `401`과 Next.js의 `401` JSON 확인 | Next.js의 `401` JSON 통과 |
+| Next.js에서 빈 `401` 처리 제거 | 기대 `401`과 실제 `500`의 차이를 Node 단언에서 검출 | 같은 상태 불일치를 `UNEXPECTED_STATUS`와 기대·실제 HTTP 상태로 기록 |
+
+공통 파서·단언·인증·서버 준비를 제외하고, 요청부터 판정까지 직접 작성한 코드는 18줄, 라이브러리 사용 코드는 클라이언트 생성을 포함해 11줄입니다. 이 비교에서 직접 작성한 단언은 깨진 동작을 바로 설명했고, 라이브러리는 조합별로 집계할 수 있는 오류 코드와 HTTP 문맥을 제공했습니다. 여러 동작을 한 시나리오에서 단언하면 라이브러리 요약만으로는 어느 단언이 실패했는지 특정하기 어렵습니다. [시나리오 구현](../src/index.ts) · [배포 정책 예제](../examples/rust/consumer/deployment-policy-example.ts)
+
+네 가지 서버 구성에서 계약 결과와 변형 적용을 확인하는 테스트 15개가 모두 통과했습니다. 별도 소비자 프로젝트에 설치한 tarball을 TypeScript 5.9.3·7.0.2로 검사했고, 비교 진단에 테스트 토큰이 빠졌는지 확인했습니다. Node.js 24.22.1에서 실행한 로컬 비교이며, 개발자의 진단 소요 시간과 원격 GitHub Actions는 이 실험의 측정 범위에 포함하지 않았습니다.
+
+### 브라우저에서 선배포와 서버 단독 롤백 비교
+
+브라우저에서 하나의 Rust 서버가 제공하는 v1·v2 설정 응답을 기존·새 TypeScript 파서와 조합해 네 건을 실행했습니다. CLI 예제와 브라우저가 필수 조합 목록을 공유합니다. 같은 실행 결과에서 서버 선배포 정책은 필수 3/3 통과로 `ok: true`, 서버 단독 롤백까지 요구한 정책은 필수 3/4 통과로 `ok: false`였습니다. 실패 조합은 `Rust v1 × TypeScript v2` 한 건입니다. HTTP `200` 응답에 새 앱이 요구하는 `theme`이 없어 `PARSER_ERROR`로 기록됐습니다. 브라우저의 다시 실행과 정책별 JSON 결과를 확인했고, 별도 포트의 실제 Rust 서버 두 대를 쓰는 CLI 예제를 포함한 테스트 132개와 후보 설치본의 TypeScript 6.0.3·7.0.2 타입 검사가 통과했습니다. [데모](../examples/rust/web/deployment-demo.ts) · [CLI 회귀 테스트](../examples/rust/consumer/ci-examples.test.ts)
+
+### GitHub Actions 배포 계약 요약
+
+배포 정책 예제의 구조화된 보고서를 GitHub Actions 작업 요약에 표시합니다. 실패한 Rust 서버·TypeScript 앱 조합의 필수 여부, 실패한 단계, 원인·HTTP 상태·오류 코드를 표에서 확인할 수 있습니다. 원본 파서 예외, 요청 주소·경로, 응답 값은 요약에 넣지 않습니다. [배포 계약 요약 생성 코드](../examples/rust/consumer/deployment-summary.ts)
+
+| 로컬 재현 | 요약 결과 | 종료 코드 |
+| --- | --- | --- |
+| 실제 Rust 서버 두 대, 기본 선배포 정책 | `Rust v1 × TypeScript v2`의 `Read preferences`에서 `PARSER_ERROR`와 HTTP `200`을 `Optional`로 표시 | `0` |
+| 같은 서버, `REQUIRE_SERVER_ROLLBACK=1` | 같은 조합을 `Required`로 표시하고 배포 계약 정책 실패 | `1` |
+| 점유된 포트에서 Rust v2 기동 | `Rust server startup failed`, `Rust v2`, 주소를 보고하기 전 프로세스 종료를 표시. 배포 조합 검사는 미실행 | `1` |
+
+로컬의 `GITHUB_STEP_SUMMARY` 파일에서 세 결과를 확인했습니다. 기본 정책과 롤백 필수 정책에서 실제 Rust 계약 테스트 132개와 설치본 TypeScript 6.0.3·7.0.2 타입 검사가 통과했습니다. 원격 GitHub Actions는 실행 전입니다. [실행 스크립트](../examples/rust/run.sh) · [요약 회귀 테스트](../examples/rust/consumer/ci-examples.test.ts)
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

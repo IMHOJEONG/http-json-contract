@@ -1,8 +1,8 @@
 type ContractConfigurationScope = "scenario" | "flow" | "matrix";
 
 type ContractConfigurationField =
-  | "request" | "expectedStatus" | "body" | "parse" | "assertResponse" | "expectedResponseHeaders" | "client"
-  | "steps" | "servers" | "consumers" | "check" | "results";
+  | "request" | "expectedStatus" | "body" | "parse" | "assertResponse" | "assertionTimeoutMs"
+  | "expectedResponseHeaders" | "client" | "steps" | "servers" | "consumers" | "check" | "results" | "required";
 
 /** A contract configuration error, compatible with callers that catch TypeError. */
 export class ContractConfigurationError extends TypeError {

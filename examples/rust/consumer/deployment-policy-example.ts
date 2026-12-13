@@ -56,7 +56,7 @@ test("all required deployment combinations pass", async () => {
 
   const requireRollback = process.env.REQUIRE_SERVER_ROLLBACK === "1";
   const required = requireRollback ? serverRollbackPairs : serverFirstPairs;
-  const report = createContractReport(results, required);
+  const report = createContractReport(results, required, { requireNonEmptyPolicy: true });
   if (process.env.CONTRACT_SUMMARY_FILE) {
     await appendFile(process.env.CONTRACT_SUMMARY_FILE, formatDeploymentSummary(report, requireRollback), "utf8");
   }

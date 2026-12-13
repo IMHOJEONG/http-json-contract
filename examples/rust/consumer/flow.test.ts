@@ -14,6 +14,7 @@ import {
   type ContractMatrixResult,
 } from "http-json-contract";
 import { parsePreferences } from "./preferences.ts";
+import { formatDeploymentSummary } from "./deployment-summary.ts";
 
 const baseUrl = process.env.API_BASE_URL;
 assert.ok(baseUrl, "API_BASE_URL is required");
@@ -41,6 +42,35 @@ test("keeps a scenario assertion failure in a required matrix pair", async () =>
       method: "GET", path: "/preferences/:case", expectedStatus: 200, status: 200,
     },
   }]);
+});
+
+test("preserves an assertion timeout in the deployment report and job summary", { timeout: 5_000 }, async () => {
+  const results = await runContractMatrix({
+    servers: [{ name: pair.server, value: client }],
+    consumers: [{ name: pair.consumer, value: parsePreferences }],
+    check: () => runContractFlow([
+      {
+        name: "Verify preferences",
+        run: () => runContractScenario({
+          name: "Check preference behavior", client, body: "json", parse: parsePreferences,
+          request: { path: "/preferences", expectedStatus: 200 },
+          assertionTimeoutMs: 25,
+          assertResponse: () => new Promise<void>(() => {}),
+        }),
+      },
+      { name: "Read metadata", run: normal },
+    ]),
+  });
+  const report = createContractReport(results, [pair], { requireNonEmptyPolicy: true });
+  const [failed] = report.pairs;
+  assert.ok(failed?.kind === "failed");
+  assert.equal(report.ok, false);
+  assert.deepEqual(failed.failure, {
+    testName: "Check preference behavior", code: "TIMEOUT", phase: "assertion",
+    method: "GET", path: "/preferences", expectedStatus: 200, status: 200,
+  });
+  assert.deepEqual(failed.steps?.map(({ status }) => status), ["failed", "skipped"]);
+  assert.match(formatDeploymentSummary(report, false), /Verify preferences \| Consumer response assertion timed out \(HTTP 200\)/);
 });
 
 test("stops a flow at its failing step and keeps the later step and CI counts", async () => {
@@ -163,6 +193,24 @@ test("counts optional and ambiguous pairs without changing the required policy",
   ]);
   assert.equal(createContractReport(results, [pair, duplicate]).ok, false);
   assert.doesNotMatch(JSON.stringify(report), /private fixture/);
+});
+
+test("rejects an empty required policy for deployment and allows observation reports", () => {
+  const results = [{ ...pair, ok: false, error: new Error("fixture-private-failure") }] as const;
+  const observation = createContractReport(results, []);
+  assert.equal(observation.ok, true);
+  assert.deepEqual(observation.summary, { passed: 0, failed: 1, skipped: 0 });
+  for (const candidates of [results, []]) {
+    assert.throws(() => createContractReport(candidates, [], { requireNonEmptyPolicy: true }), (error) => {
+      assert.ok(error instanceof ContractConfigurationError);
+      assert.deepEqual(formatContractFailure("Deployment policy", error), {
+        testName: "Deployment policy", code: "INVALID_CONTRACT_CONFIGURATION", phase: "configuration",
+        scope: "matrix", field: "required",
+      });
+      return true;
+    });
+  }
+  assert.equal(createContractReport([{ ...pair, ok: true }], [pair], { requireNonEmptyPolicy: true }).ok, true);
 });
 
 test("keeps already masked schema paths and reapplies stricter report settings", () => {

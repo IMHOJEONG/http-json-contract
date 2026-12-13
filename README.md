@@ -286,7 +286,7 @@ try {
 | --- | --- |
 | `INVALID_REQUEST` | 요청 구성 또는 JSON 직렬화 실패 |
 | `REQUEST_FAILED` | 네트워크나 전송 실패, 또는 호출자의 요청 취소 |
-| `TIMEOUT` | 요청, 응답 본문 읽기, 또는 설정한 파서 대기 시간 초과 |
+| `TIMEOUT` | 요청, 응답 본문 읽기, 파서 또는 응답 단언의 설정된 대기 시간 초과 |
 | `UNEXPECTED_STATUS` | 응답 상태가 테스트에서 기대한 값과 다름 |
 | `UNEXPECTED_CONTENT_TYPE` | 단일 JSON 미디어 타입을 확인할 수 없음. 중복 헤더 포함 |
 | `UNEXPECTED_RESPONSE_BODY` | 빈 응답을 기대했지만 본문에서 데이터가 읽힘 |
@@ -426,6 +426,7 @@ await runContractScenario({
   request: { path: "/todos", expectedStatus: 200 },
   body: "json",
   parse: parseTodos,
+  assertionTimeoutMs: 500,
   assertResponse(todos) {
     assert.deepEqual(todos.map((todo) => todo.completed), [true, false]);
   },
@@ -434,6 +435,8 @@ await runContractScenario({
 
 계약 실패는 `JsonContractScenarioError`의 `failure` 속성으로 읽을 수 있습니다. 동작 단언이 실패하면 `code: "RESPONSE_ASSERTION_FAILED"`와 `phase: "assertion"`이 표시됩니다. `message`에도 같은 정보가 JSON으로 들어갑니다. 콜백의 메시지·원인·응답 값은 리포트에서 빠지며, 요청 경로에 ID가 있으면 `report.pathTemplate`으로 표시할 경로를 지정할 수 있습니다. [파싱 결과와 리포트 회귀 테스트](examples/rust/consumer/scenario.test.ts)
 
+`assertionTimeoutMs`는 파싱과 응답 헤더 검사가 끝난 뒤 단언을 기다리는 시간입니다. 설정한 시간이 지나면 `TIMEOUT`, `request.signal`로 취소하면 `REQUEST_FAILED`와 `aborted: true`를 반환합니다. 두 경우 모두 보고서에 `phase: "assertion"`과 이미 받은 HTTP 상태가 남습니다. 제한 시간을 생략하면 호출자 신호나 단언 결과를 기다립니다. 라이브러리는 결과 대기를 끝내므로 단언 내부에서 시작한 작업까지 중단하려면 해당 작업에서 호출자 신호를 처리해야 합니다. [단언 취소·시간 초과 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+
 파서 누락, 잘못된 본문 모드와 기대 헤더 등 시나리오의 설정 오류는 요청 전에 `ContractConfigurationError`를 던집니다. `TypeError`로 처리할 수 있으며, 구조화된 보고서에서는 `code: "INVALID_CONTRACT_CONFIGURATION"`, `phase: "configuration"`, 설정 범위인 `scope`와 수정할 항목인 `field`를 확인합니다. 예를 들어 JSON 시나리오에서 파서가 누락되면 `scope: "scenario"`, `field: "parse"`가 기록됩니다. 흐름의 단계 설정과 매트릭스의 이름 중복·잘못된 `ok` 값도 같은 코드로 분류합니다. [설정 오류와 보고서 테스트](examples/rust/consumer/flow.test.ts)
 
 #### 여러 요청 단계와 CI 보고서 (v0.1.7)
@@ -441,6 +444,8 @@ await runContractScenario({
 `runContractFlow([{ name, run }, ...])`는 단계 이름을 검증하고 요청을 순서대로 실행합니다. 모든 단계가 통과하면 결과를 반환합니다. 실패하면 `ContractFlowError.result`에 현재 단계의 실패와 이후 단계의 `skipped`가 남습니다. `runContractMatrix()` 안에서 호출하면 `checkRequiredContractPairs()`가 실제 단계와 시나리오 실패 코드를 보존합니다.
 
 `createContractReport(results, required)`는 조합별 상태와 통과·실패·미실행 건수를 반환합니다. 필수 조합의 실패·누락·중복이 있으면 `report.ok`가 `false`입니다. 선택 조합도 집계에 포함됩니다. 실패한 흐름의 단계 목록도 함께 제공하므로 CI에서 어느 요청이 실패했는지 확인할 수 있습니다. [단계 및 매트릭스 테스트](examples/rust/consumer/flow.test.ts)
+
+배포를 승인하는 데 이 보고서를 사용한다면 `createContractReport(results, required, { requireNonEmptyPolicy: true })`로 필수 조합이 하나 이상인지 검사합니다. `required`가 비어 있으면 `scope: "matrix"`, `field: "required"`인 `ContractConfigurationError`가 발생합니다. 판정 없이 조합 결과만 집계할 때는 기본 설정으로 빈 목록을 사용할 수 있습니다. [배포 정책 예제](examples/rust/consumer/deployment-policy-example.ts)
 
 배포 정책 예제에 `CONTRACT_REPORT_FILE=contract-report.json`을 설정하면 종료 코드와 함께 JSON 파일을 얻을 수 있습니다. 예제를 직접 실행할 때는 `CONTRACT_SUMMARY_FILE`에 Markdown 요약 경로를 지정할 수 있습니다. [CI 보고서 예제](examples/rust/consumer/deployment-policy-example.ts)
 

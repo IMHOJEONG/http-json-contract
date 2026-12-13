@@ -507,7 +507,28 @@ macOS arm64의 Node.js 26.8.1에서 v0.1.7 tarball을 별도 프로젝트에 설
 | 같은 서버, `REQUIRE_SERVER_ROLLBACK=1` | 같은 조합을 `Required`로 표시하고 배포 계약 정책 실패 | `1` |
 | 점유된 포트에서 Rust v2 기동 | `Rust server startup failed`, `Rust v2`, 주소를 보고하기 전 프로세스 종료를 표시. 배포 조합 검사는 미실행 | `1` |
 
-로컬의 `GITHUB_STEP_SUMMARY` 파일에서 세 결과를 확인했습니다. 기본 정책과 롤백 필수 정책에서 실제 Rust 계약 테스트 132개와 설치본 TypeScript 6.0.3·7.0.2 타입 검사가 통과했습니다. 원격 GitHub Actions는 실행 전입니다. [실행 스크립트](../examples/rust/run.sh) · [요약 회귀 테스트](../examples/rust/consumer/ci-examples.test.ts)
+로컬의 `GITHUB_STEP_SUMMARY` 파일에서 세 결과를 확인했습니다. 기본 정책과 롤백 필수 정책에서 실제 Rust 계약 테스트 132개와 설치본 TypeScript 6.0.3·7.0.2 타입 검사가 통과했습니다. PR #8의 `835f484`도 Windows·macOS·Linux의 Node.js 22.18.0·24.22.1·26.8.1 조합 9개에서 통과했습니다. 각 잡의 요약에 `Rust v1 × TypeScript v2`, `Read preferences`, HTTP `200`, `PARSER_ERROR`가 표시됐습니다. [원격 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49067643023) · [요약 회귀 테스트](../examples/rust/consumer/ci-examples.test.ts)
+
+### 응답 단언의 취소·시간 초과와 빈 배포 정책
+
+| 개선 | 확인 결과 |
+| --- | --- |
+| `assertResponse` 대기에 호출자 취소와 선택형 `assertionTimeoutMs` 적용 | 실제 Rust의 HTTP `200` 응답을 파싱한 뒤, 호출자 취소는 `REQUEST_FAILED`·`aborted: true`, 시간 초과는 `TIMEOUT`으로 반환했습니다. 두 경우 모두 `phase: "assertion"`과 HTTP 상태를 보존했습니다. 늦은 성공·실패가 판정을 바꾸지 않았고, 단언 타이머는 파서가 끝난 뒤 시작했습니다. |
+| 필수 조합이 빈 배포 설정 거부 | 배포 예제에서 `requireNonEmptyPolicy: true`를 사용합니다. 결과가 있거나 없을 때 모두 빈 필수 목록을 `INVALID_CONTRACT_CONFIGURATION`의 `matrix.required`로 거부했습니다. 집계용 기본 보고서는 빈 목록을 허용합니다. |
+| 배포 보고서에 실패 단계 보존 | 단언 시간 초과가 흐름과 매트릭스 보고서를 거쳐도 `assertion`으로 남았습니다. CI 요약에는 단언 시간 초과와 HTTP `200`이 표시됐고 후속 단계는 미실행이었습니다. |
+
+서버 응답과 호출자 취소의 내부 정보는 구조화된 실패에 넣지 않았습니다. 잘못된 제한 값과 단언 없는 제한은 요청 전에 구성 오류로 거부했습니다. [시나리오 회귀 테스트](../examples/rust/consumer/scenario.test.ts) · [배포 보고서 회귀 테스트](../examples/rust/consumer/flow.test.ts)
+
+### v0.1.7 P0 반영 후 게시 전 tarball 설치 검증
+
+macOS arm64의 Node.js 26.8.1과 Rust 1.96.0에서 같은 로컬 빌드로 두 아카이브를 만들었습니다. npm용은 `npm pack`, GitHub Packages용은 게시 워크플로의 스코프 패키지 준비 스크립트와 `npm pack`을 사용했습니다. 각각 11개 파일을 확인했고 ESM 코드·타입 선언·README·MIT 라이선스가 일치했습니다. 매니페스트는 패키지 이름과 게시 레지스트리 설정만 달랐습니다. [스코프 패키징](../scripts/pack-github-package.mjs)
+
+| 별도 임시 프로젝트의 설치본 | DOM 없는 타입 검사 | 실제 Rust 서버 계약 |
+| --- | --- | --- |
+| `http-json-contract@0.1.7` | TypeScript 6.0.3·7.0.2 통과 | 142개 통과 |
+| `@imhojeong/http-json-contract@0.1.7` | TypeScript 6.0.3·7.0.2 통과 | 142개 통과 |
+
+각 설치의 npm 잠금 파일에서 이름과 버전을 확인했습니다. 설치본마다 별도 포트의 Rust v1·v2 서버를 실행했고, 기본 배포 정책과 Actions 형식의 Markdown도 확인했습니다. 이 후속 변경은 로컬 검증 기준이며 PR #8의 원격 결과는 위에 명시한 커밋 기준입니다. [설치 검증 스크립트](../examples/rust/run.sh)
 
 ## 갱신 방법
 

@@ -145,7 +145,12 @@ export type JsonContractScenarioFailure = JsonContractFailure | ({
   readonly status: number;
 } & (
   | (ContractResponseHeaderFailure & { readonly headerFailures?: readonly ContractResponseHeaderFailure[] })
-  | { readonly code: "RESPONSE_ASSERTION_FAILED"; readonly phase: "assertion" }
+  | ({
+    readonly phase: "assertion";
+  } & (
+    | { readonly code: "RESPONSE_ASSERTION_FAILED" | "TIMEOUT" }
+    | { readonly code: "REQUEST_FAILED"; readonly aborted: true }
+  ))
 ));
 
 export class JsonContractScenarioError extends Error {
@@ -220,6 +225,8 @@ export type JsonContractScenario<T = unknown> = {
     readonly body: "json";
     readonly parse: (body: string) => T | Promise<T>;
     readonly assertResponse?: (data: NoInfer<T>) => void | Promise<void>;
+    /** Maximum time to wait for the response assertion, measured after parsing and header checks. */
+    readonly assertionTimeoutMs?: number;
   } & (
     | { readonly expectedResponseHeaders?: never }
     | {
@@ -231,6 +238,7 @@ export type JsonContractScenario<T = unknown> = {
     readonly body: "empty";
     readonly parse?: never;
     readonly assertResponse?: never;
+    readonly assertionTimeoutMs?: never;
     readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
   }
 );
@@ -278,6 +286,14 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
   if (scenario.assertResponse !== undefined &&
       (scenario.body !== "json" || typeof scenario.assertResponse !== "function")) {
     throw new ContractConfigurationError("scenario", "assertResponse", "A response assertion requires a JSON scenario and a function");
+  }
+  if (scenario.assertionTimeoutMs !== undefined &&
+      (scenario.assertResponse === undefined || !isValidTimeout(scenario.assertionTimeoutMs))) {
+    throw new ContractConfigurationError(
+      "scenario",
+      "assertionTimeoutMs",
+      "A response assertion timeout requires assertResponse and an integer between 1 and 2147483647",
+    );
   }
   const expectedHeaders = scenario.expectedResponseHeaders === undefined
     ? undefined
@@ -337,7 +353,7 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
     return;
   }
 
-  const { request, parse, assertResponse } = scenario;
+  const { request, parse, assertResponse, assertionTimeoutMs } = scenario;
   let data: T;
   let status = request.expectedStatus;
   if (scenario.expectedResponseHeaders !== undefined) {
@@ -351,11 +367,18 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
 
   if (assertResponse === undefined) return;
   try {
-    const result = await assertResponse(data);
+    const result = await waitForResponseCheck(
+      () => assertResponse(data), assertionTimeoutMs, request.signal, "response assertion timed out",
+    );
     if (result !== undefined) throw new TypeError("A response assertion must return void");
-  } catch {
+  } catch (error) {
+    if (error instanceof ResponseCheckCancelledError) {
+      throw new JsonContractScenarioError({
+        ...details("REQUEST_FAILED", status), phase: "assertion", aborted: true,
+      });
+    }
     throw new JsonContractScenarioError({
-      ...details("RESPONSE_ASSERTION_FAILED", status),
+      ...details(error instanceof ResponseCheckTimeoutError ? "TIMEOUT" : "RESPONSE_ASSERTION_FAILED", status),
       phase: "assertion",
     });
   }
@@ -412,8 +435,12 @@ function summarizeScenarioFailure(
       ...(headerFailures === undefined ? {} : { headerFailures }),
     };
   }
-  if (failure.code === "RESPONSE_ASSERTION_FAILED") {
-    return { ...details(failure.code), expectedStatus, status: failure.status, phase: "assertion" };
+  if ("phase" in failure && failure.phase === "assertion") {
+    const response = { expectedStatus, status: failure.status, phase: failure.phase };
+    if (failure.code === "REQUEST_FAILED") {
+      return { ...details(failure.code), ...response, aborted: true };
+    }
+    return { ...details(failure.code), ...response };
   }
 
   const paths = options.includeFieldPaths === false ? undefined : failure.fieldPaths;
@@ -487,6 +514,11 @@ export interface ContractReport {
   readonly pairs: readonly (ReportedPair & { readonly required: boolean })[];
 }
 
+export interface ContractReportOptions extends JsonContractFailureOptions {
+  /** Reject empty required-pair lists when using the report to gate a deployment. */
+  readonly requireNonEmptyPolicy?: boolean;
+}
+
 const pairKey = ({ server, consumer }: ContractMatrixPair) => JSON.stringify([server, consumer]);
 
 function indexMatrixResults(results: readonly ContractMatrixResult[]) {
@@ -539,8 +571,11 @@ export function checkRequiredContractPairs(
 export function createContractReport(
   results: readonly ContractMatrixResult[],
   required: readonly ContractMatrixPair[],
-  options?: JsonContractFailureOptions,
+  options?: ContractReportOptions,
 ): ContractReport {
+  if (options?.requireNonEmptyPolicy && required.length === 0) {
+    throw new ContractConfigurationError("matrix", "required", "Deployment policy requires at least one required combination");
+  }
   const indexed = indexMatrixResults(results);
   const requiredKeys = new Set(required.map(pairKey));
   const uniquePairs = new Map([...required, ...results].map((pair) => [pairKey(pair), pair]));
@@ -589,49 +624,53 @@ function isJsonContentType(contentType: string | null): boolean {
   return true;
 }
 
+function isValidTimeout(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 2_147_483_647;
+}
+
 function validateTimeout(name: string, value: number): void {
-  if (!Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+  if (!isValidTimeout(value)) {
     throw new RangeError(name + " must be an integer between 1 and 2147483647");
   }
 }
 
-class ParserTimeoutError extends Error {}
+class ResponseCheckTimeoutError extends Error {}
 
-class ParserCancelledError extends Error {
+class ResponseCheckCancelledError extends Error {
   constructor(signal: AbortSignal) {
     super("request was cancelled", { cause: signal.reason });
   }
 }
 
-async function parseResponse<T>(
-  parse: (body: string) => T | Promise<T>,
-  body: string,
+async function waitForResponseCheck<T>(
+  check: () => T | Promise<T>,
   timeoutMs: number | undefined,
   signal: AbortSignal | undefined,
+  timeoutMessage: string,
 ): Promise<T> {
-  if (signal?.aborted) throw new ParserCancelledError(signal);
-  if (timeoutMs === undefined && signal === undefined) return parse(body);
+  if (signal?.aborted) throw new ResponseCheckCancelledError(signal);
+  if (timeoutMs === undefined && signal === undefined) return check();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const interruptions: Promise<never>[] = [];
   if (signal !== undefined) {
     interruptions.push(new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(new ParserCancelledError(signal));
+      onAbort = () => reject(new ResponseCheckCancelledError(signal));
       signal.addEventListener("abort", onAbort, { once: true });
     }));
   }
   if (timeoutMs !== undefined) {
     interruptions.push(new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new ParserTimeoutError("response parser timed out")), timeoutMs);
+      timer = setTimeout(() => reject(new ResponseCheckTimeoutError(timeoutMessage)), timeoutMs);
     }));
   }
   try {
-    const parsed = Promise.resolve().then(() => {
-      if (signal?.aborted) throw new ParserCancelledError(signal);
-      return parse(body);
+    const result = Promise.resolve().then(() => {
+      if (signal?.aborted) throw new ResponseCheckCancelledError(signal);
+      return check();
     });
-    return await Promise.race([parsed, ...interruptions]);
+    return await Promise.race([result, ...interruptions]);
   } finally {
     clearTimeout(timer);
     if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
@@ -899,15 +938,15 @@ export function createJsonContractClient({
     }
 
     try {
-      const data = await parseResponse(parse, raw, parserTimeoutMs, options.signal);
+      const data = await waitForResponseCheck(() => parse(raw), parserTimeoutMs, options.signal, "response parser timed out");
       return { data, status: response.status, headers: response.headers };
     } catch (cause) {
-      if (cause instanceof ParserCancelledError) {
+      if (cause instanceof ResponseCheckCancelledError) {
         throw new JsonContractError("REQUEST_FAILED", cause.message, {
           ...responseDetails, cause: cause.cause, phase: "parser", aborted: true,
         });
       }
-      if (cause instanceof ParserTimeoutError) {
+      if (cause instanceof ResponseCheckTimeoutError) {
         throw new JsonContractError("TIMEOUT", cause.message, {
           ...responseDetails, cause, phase: "parser",
         });

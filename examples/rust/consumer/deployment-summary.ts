@@ -31,6 +31,10 @@ function describeFailure(failure: JsonContractScenarioFailure) {
   } else if (failure.code === "PARSER_ERROR" && failure.phase === "schema") {
     reason = "Response body failed schema validation";
   }
+  if ("phase" in failure && failure.phase === "assertion") {
+    if (failure.code === "TIMEOUT") reason = "Consumer response assertion timed out";
+    if (failure.code === "REQUEST_FAILED") reason = "Consumer response assertion was cancelled";
+  }
   if (failure.code === "UNEXPECTED_STATUS") {
     reason += ` (expected HTTP ${failure.expectedStatus}, received ${failure.status ?? "none"})`;
   } else if ("status" in failure && failure.status !== undefined) {

@@ -29,6 +29,10 @@ const invalidScenarios = [
   { name: "parser in empty mode", field: "parse", body: "empty", request: { path: "/empty-response", expectedStatus: 200 } },
   { name: "a non-function response assertion", field: "assertResponse", assertResponse: true },
   { name: "a response assertion in empty mode", field: "assertResponse", body: "empty", parse: undefined, assertResponse() {} },
+  { name: "an assertion timeout without an assertion", field: "assertionTimeoutMs", assertionTimeoutMs: 100 },
+  { name: "a zero assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 0, assertResponse() {} },
+  { name: "a fractional assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 1.5, assertResponse() {} },
+  { name: "an assertion timeout above the timer range", field: "assertionTimeoutMs", assertionTimeoutMs: 2_147_483_648, assertResponse() {} },
   { name: "a non-record header expectation", field: "expectedResponseHeaders", expectedResponseHeaders: [["Location", "/preferences"]] },
   { name: "a non-string header expectation", field: "expectedResponseHeaders", expectedResponseHeaders: { Location: 10 } },
   { name: "an invalid header name", field: "expectedResponseHeaders", expectedResponseHeaders: { "invalid name": "value" } },
@@ -123,6 +127,73 @@ test("awaits a rejected async assertion and omits its message and cause", async 
     assert.equal(error.message.includes("fixture-async-assertion-message"), false);
     assert.equal(error.cause, undefined);
     return true;
+  });
+});
+
+for (const [interruption, lateCompletion] of [
+  ["cancel", "resolve"], ["cancel", "reject"], ["timeout", "reject"],
+] as const) {
+  test(`ends an async assertion on ${interruption} before a late ${lateCompletion}`, { timeout: 5_000 }, async () => {
+    const controller = new AbortController();
+    const timedOut = interruption === "timeout";
+    let notifyStarted!: () => void;
+    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    let settleAssertion!: () => void;
+    const result = runContractScenario({
+      ...validScenario,
+      client,
+      request: { path: "/preferences?trace=fixture-assertion-query", expectedStatus: 200, signal: controller.signal },
+      expectedResponseHeaders: { "content-type": "application/json" },
+      assertionTimeoutMs: timedOut ? 25 : undefined,
+      assertResponse() {
+        return new Promise<void>((resolve, reject) => {
+          settleAssertion = lateCompletion === "resolve" ? resolve : () => reject(new Error("fixture-late-assertion"));
+          notifyStarted();
+        });
+      },
+    });
+    const checked = assert.rejects(result, (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.deepEqual(error.failure, {
+        testName: validScenario.name,
+        code: timedOut ? "TIMEOUT" : "REQUEST_FAILED",
+        phase: "assertion",
+        method: "GET",
+        path: "/preferences",
+        expectedStatus: 200,
+        status: 200,
+        ...(timedOut ? {} : { aborted: true }),
+      });
+      assert.deepEqual(JSON.parse(error.message), error.failure);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    try {
+      await Promise.race([started, checked]);
+      if (!timedOut) controller.abort(new Error("fixture-assertion-cancellation"));
+      await checked;
+      assert.equal(controller.signal.aborted, !timedOut);
+    } finally {
+      settleAssertion?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+test("starts the assertion timeout after the parser completes", { timeout: 5_000 }, async () => {
+  let parsed = false;
+  await runContractScenario({
+    ...validScenario,
+    async parse(body) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      parsed = true;
+      return parsePreferences(body);
+    },
+    assertionTimeoutMs: 1,
+    assertResponse(data) {
+      assert.equal(parsed, true);
+      assert.equal(data.emailNotifications, false);
+    },
   });
 });
 

@@ -83,8 +83,9 @@ export function setupDeploymentDemo(client: JsonContractRequestClient, announce:
           },
         }),
       });
-      const serverFirst = createContractReport(matrix, serverFirstPairs);
-      const serverRollback = createContractReport(matrix, serverRollbackPairs);
+      const policyOptions = { requireNonEmptyPolicy: true };
+      const serverFirst = createContractReport(matrix, serverFirstPairs, policyOptions);
+      const serverRollback = createContractReport(matrix, serverRollbackPairs, policyOptions);
       renderDecision("server-first", serverFirst);
       renderDecision("server-rollback", serverRollback);
       renderTable(serverRollback);

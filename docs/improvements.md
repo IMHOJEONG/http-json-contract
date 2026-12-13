@@ -528,7 +528,19 @@ macOS arm64의 Node.js 26.8.1과 Rust 1.96.0에서 같은 로컬 빌드로 두 �
 | `http-json-contract@0.1.7` | TypeScript 6.0.3·7.0.2 통과 | 142개 통과 |
 | `@imhojeong/http-json-contract@0.1.7` | TypeScript 6.0.3·7.0.2 통과 | 142개 통과 |
 
-각 설치의 npm 잠금 파일에서 이름과 버전을 확인했습니다. 설치본마다 별도 포트의 Rust v1·v2 서버를 실행했고, 기본 배포 정책과 Actions 형식의 Markdown도 확인했습니다. 이 후속 변경은 로컬 검증 기준이며 PR #8의 원격 결과는 위에 명시한 커밋 기준입니다. [설치 검증 스크립트](../examples/rust/run.sh)
+각 설치의 npm 잠금 파일에서 이름과 버전을 확인했습니다. 설치본마다 별도 포트의 Rust v1·v2 서버를 실행했고, 기본 배포 정책과 Actions 형식의 Markdown도 확인했습니다. [설치 검증 스크립트](../examples/rust/run.sh)
+
+### v0.1.7 P0 교차 플랫폼 CI
+
+PR #8의 P0 커밋 `2a6d20f`에서 9개 잡이 통과했습니다. 각 잡의 로그에서 별도 소비자 프로젝트에 설치한 후보의 TypeScript 6.0.3·7.0.2 타입 검사와 실제 Rust 서버 계약 테스트 142개를 모두 확인했습니다. [PR #8](https://github.com/IMHOJEONG/http-json-contract/pull/8) · [CI 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49072894306)
+
+| 운영체제 | Node.js 22.18.0 | Node.js 24.22.1 | Node.js 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 통과 | 통과 | 통과 |
+| macOS | 통과 | 통과 | 통과 |
+| Linux | 통과 | 통과 | 통과 |
+
+모든 잡에서 단언 시간 초과가 배포 보고서와 CI 요약에 남고, 배포 판정용 필수 조합이 비어 있으면 설정 오류가 반환되는 회귀 테스트를 확인했습니다. [회귀 테스트](../examples/rust/consumer/flow.test.ts)
 
 ## 갱신 방법
 

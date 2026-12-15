@@ -553,7 +553,7 @@ PR #8의 P0 커밋 `2a6d20f`에서 9개 잡이 통과했습니다. 각 잡의 �
 
 ### inside-next dev에서 v0.1.7 설치본 확인
 
-[dev 머지 커밋](https://github.com/IMHOJEONG/inside-next/commit/238952779134dbbc39c611e6752398cf8b694305)의 별도 사본에서 Next.js 프로덕션 빌드와 로컬 Rust Gateway·Todo 서비스·PostgreSQL을 실행했습니다. 임시 소비자에만 후보를 설치했고 웹 타입 검사와 기존 `parseTodoList`를 사용했습니다. 상태 변경 검증용 테이블에는 생성 기본값을 지정했습니다. 이 검증은 패키지의 자동화 테스트 수에 포함하지 않습니다.
+[dev 머지 커밋](https://github.com/IMHOJEONG/inside-next/commit/238952779134dbbc39c611e6752398cf8b694305)의 별도 사본에서 Next.js 프로덕션 빌드와 로컬 Rust Gateway·Todo 서비스·PostgreSQL을 실행했습니다. 임시 소비자에만 후보를 설치하고 TypeScript 5.9.3으로 웹 타입 검사를 통과한 뒤 기존 `parseTodoList`를 사용했습니다. 상태 변경 검증용 테이블에는 생성 기본값을 지정했습니다. 이 검증은 패키지의 자동화 테스트 수에 포함하지 않습니다.
 
 - `GET /api/todos`의 기준 응답과 `priority` 추가 응답은 200과 체크박스 단언을 통과했습니다. `completed → is_completed`는 200과 파싱이 성공해도 `RESPONSE_ASSERTION_FAILED`로 검출했습니다. 단계는 `assertion`, 단언 이름은 `checkbox`였습니다.
 - 서버 세 종류에서 각각 쿠키 누락·만료·잘못된 서명·잘못된 형식에 대해 Gateway의 빈 401과 웹의 JSON 401을 확인했습니다.
@@ -569,6 +569,18 @@ macOS arm64, Node.js 24.22.1, Rust 1.96.0에서 두 tarball을 별도 소비자�
 | `@imhojeong/http-json-contract@0.1.7` | 모두 통과 | 158개 통과, 생략 0개 |
 
 로컬 레지스트리 테스트는 Rust 동시 빌드 중 지속적인 404의 3.2초 제한 안에 두 번째 요청을 확인하지 못한 실행이 있었습니다. 빌드와 분리한 재실행에서는 404 후 성공·계속 404·401/403/500 즉시 실패 등 6개가 통과했습니다. 원인은 확정하지 않았습니다.
+
+### v0.1.7 최종 후보의 교차 플랫폼 CI
+
+[PR #8](https://github.com/IMHOJEONG/http-json-contract/pull/8)의 [코드 커밋 1103c80](https://github.com/IMHOJEONG/http-json-contract/commit/1103c80ec755c2acfa7f81ecd332baef9e2b3ac0)에서 [GitHub Actions 9개 잡](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49664897832)이 모두 통과했습니다. 각 잡의 설치본에서 DOM 타입 없이 TypeScript 6.0.3·7.0.2가 통과했고 실제 Rust 서버를 포함한 테스트는 실패·생략이 없었습니다.
+
+| 운영체제 | Node.js 22.18.0 | Node.js 24.22.1 | Node.js 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | 158/158 | 158/158 | 158/158 |
+| macOS | 158/158 | 158/158 | 158/158 |
+| Linux | 158/158 | 158/158 | 158/158 |
+
+[Linux Node.js 24 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49664897832/job/152973185362)에서 별도 레지스트리 조회 테스트 6개도 통과했습니다. 이 결과는 게시 전 후보 기준입니다.
 
 ## 갱신 방법
 

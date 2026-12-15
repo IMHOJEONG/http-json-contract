@@ -452,7 +452,7 @@ npm CLI 로그인과 게시용 2단계 인증을 거친 뒤 npm의 `latest` 태�
 
 macOS arm64의 Node.js 26.8.1에서 v0.1.7 tarball을 별도 프로젝트에 설치했습니다. DOM 타입 없이 TypeScript 6.0.3·7.0.2를 검사하고 실제 Rust 서버를 포함한 테스트 120개를 통과했습니다. 강제 GC 24회 후 전송 신호 단독은 1,003 ms, 활성 호출자 신호를 추가한 경우는 1,002 ms에 타임아웃을 반환했습니다.
 
-`inside-next`는 공개 npm의 v0.1.6을 설치했습니다. TypeScript 5.9.3·7.0.2 타입 검사와 실제 Rust 응답 변형 2개, 실제 Next.js·Rust Gateway·PostgreSQL 경계 계약 6개를 로컬에서 통과했습니다. `inside-next` 워크플로의 새 경로는 로컬에서 확인했으며 원격 GitHub Actions에서 실행하기 전입니다.
+초기 검증에서는 `inside-next`에 공개 npm의 v0.1.6을 설치했습니다. TypeScript 5.9.3·7.0.2 타입 검사와 실제 Rust 응답 변형 2개, 실제 Next.js·Rust Gateway·PostgreSQL 경계 계약 6개를 로컬에서 통과했습니다. 이후의 dev 기준 후보 검증은 아래에 별도로 기록했습니다.
 
 ### 흐름·배포 조합·CI 보고서 연계
 
@@ -541,6 +541,34 @@ PR #8의 P0 커밋 `2a6d20f`에서 9개 잡이 통과했습니다. 각 잡의 �
 | Linux | 통과 | 통과 | 통과 |
 
 모든 잡에서 단언 시간 초과가 배포 보고서와 CI 요약에 남고, 배포 판정용 필수 조합이 비어 있으면 설정 오류가 반환되는 회귀 테스트를 확인했습니다. [회귀 테스트](../examples/rust/consumer/flow.test.ts)
+
+### v0.1.7 거짓 통과 방지와 업그레이드 검증
+
+| 확인 대상 | 결과 |
+| --- | --- |
+| Flow와 Matrix | 동기·비동기 `false`를 `CHECK_RETURNED_FALSE`로 검출했습니다. 다음 단계는 건너뛰고 다른 서버 조합은 계속 실행합니다. |
+| 배포 조합 | 각 축이 비어 있거나 입력·필수 조합·결과에 이름이 누락된 경우, 공백·잘못된 타입·희소 배열도 설정 오류로 처리했습니다. [회귀 테스트](../examples/rust/consumer/flow.test.ts) |
+| v0.1.6 호환성 | `JsonContractFailure`에서 `UNKNOWN_ERROR`를 제외한 뒤 `status`를 읽는 기존 코드와 `RequiredContractPairFailure`를 검사했습니다. 설정·단언 오류의 상세 정보는 `formatScenarioFailure()`와 `createContractReport()`에서 확인합니다. [업그레이드 예제](../examples/rust/consumer/upgrade-types.ts) |
+| 이름 있는 단언 | 첫 실패·취소·시간 초과에서 `assertionName`을 보존하며 후속 단언을 실행하지 않습니다. 파서가 목록을 비워도 검사를 건너뛰지 않습니다. Actions 요약은 이름의 표 구분자를 이스케이프합니다. 공개 가능한 정적 이름만 사용하세요. [시나리오 테스트](../examples/rust/consumer/scenario.test.ts) |
+
+### inside-next dev에서 v0.1.7 설치본 확인
+
+[dev 머지 커밋](https://github.com/IMHOJEONG/inside-next/commit/238952779134dbbc39c611e6752398cf8b694305)의 별도 사본에서 Next.js 프로덕션 빌드와 로컬 Rust Gateway·Todo 서비스·PostgreSQL을 실행했습니다. 임시 소비자에만 후보를 설치했고 웹 타입 검사와 기존 `parseTodoList`를 사용했습니다. 상태 변경 검증용 테이블에는 생성 기본값을 지정했습니다. 이 검증은 패키지의 자동화 테스트 수에 포함하지 않습니다.
+
+- `GET /api/todos`의 기준 응답과 `priority` 추가 응답은 200과 체크박스 단언을 통과했습니다. `completed → is_completed`는 200과 파싱이 성공해도 `RESPONSE_ASSERTION_FAILED`로 검출했습니다. 단계는 `assertion`, 단언 이름은 `checkbox`였습니다.
+- 서버 세 종류에서 각각 쿠키 누락·만료·잘못된 서명·잘못된 형식에 대해 Gateway의 빈 401과 웹의 JSON 401을 확인했습니다.
+- 기준 서버에서 생성·변경 응답과 매번 별도로 조회한 같은 Todo의 상태가 `false → true → false`로 일치했습니다.
+
+### v0.1.7 최종 후보의 로컬 설치 검증
+
+macOS arm64, Node.js 24.22.1, Rust 1.96.0에서 두 tarball을 별도 소비자에 설치했습니다. 각 11개 파일에서 매니페스트의 이름과 게시 설정을 제외한 내용이 일치했습니다. 실제 레지스트리 게시와 게시본 설치는 보류했습니다.
+
+| 설치본 | DOM 없는 TypeScript 6.0.3 / 7.0.2 | 실제 Rust 서버를 포함한 테스트 |
+| --- | --- | --- |
+| `http-json-contract@0.1.7` | 모두 통과 | 158개 통과, 생략 0개 |
+| `@imhojeong/http-json-contract@0.1.7` | 모두 통과 | 158개 통과, 생략 0개 |
+
+로컬 레지스트리 테스트는 Rust 동시 빌드 중 지속적인 404의 3.2초 제한 안에 두 번째 요청을 확인하지 못한 실행이 있었습니다. 빌드와 분리한 재실행에서는 404 후 성공·계속 404·401/403/500 즉시 실패 등 6개가 통과했습니다. 원인은 확정하지 않았습니다.
 
 ## 갱신 방법
 

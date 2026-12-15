@@ -7,6 +7,7 @@ import {
   createContractReport,
   createJsonContractClient,
   formatContractFailure,
+  formatScenarioFailure,
   JsonContractScenarioError,
   runContractFlow,
   runContractMatrix,
@@ -36,8 +37,11 @@ test("keeps a scenario assertion failure in a required matrix pair", async () =>
     consumers: [{ name: pair.consumer, value: parsePreferences }],
     check: changed,
   });
-  assert.deepEqual(checkRequiredContractPairs(results, [pair], { pathTemplate: "/preferences/:case" }), [{
-    ...pair, kind: "failed", failure: {
+  assert.deepEqual(checkRequiredContractPairs(results, [pair]), [{
+    ...pair, kind: "failed", failure: { testName: pair.server + " × " + pair.consumer, code: "UNKNOWN_ERROR" },
+  }]);
+  assert.deepEqual(createContractReport(results, [pair], { pathTemplate: "/preferences/:case" }).pairs, [{
+    ...pair, required: true, kind: "failed", failure: {
       testName: "Keep opt-out", code: "RESPONSE_ASSERTION_FAILED", phase: "assertion",
       method: "GET", path: "/preferences/:case", expectedStatus: 200, status: 200,
     },
@@ -166,7 +170,7 @@ test("can report an invalid matrix result without reclassifying an unrelated Typ
   const results = [{ ...pair, ok: "false" }] as unknown as ContractMatrixResult[];
   assert.throws(() => createContractReport(results, [pair]), (error) => {
     assert.ok(error instanceof TypeError);
-    assert.deepEqual(formatContractFailure("Build CI report", error), {
+    assert.deepEqual(formatScenarioFailure("Build CI report", error), {
       testName: "Build CI report", code: "INVALID_CONTRACT_CONFIGURATION",
       phase: "configuration", scope: "matrix", field: "results",
     });
@@ -203,7 +207,7 @@ test("rejects an empty required policy for deployment and allows observation rep
   for (const candidates of [results, []]) {
     assert.throws(() => createContractReport(candidates, [], { requireNonEmptyPolicy: true }), (error) => {
       assert.ok(error instanceof ContractConfigurationError);
-      assert.deepEqual(formatContractFailure("Deployment policy", error), {
+      assert.deepEqual(formatScenarioFailure("Deployment policy", error), {
         testName: "Deployment policy", code: "INVALID_CONTRACT_CONFIGURATION", phase: "configuration",
         scope: "matrix", field: "required",
       });
@@ -231,4 +235,80 @@ test("keeps already masked schema paths and reapplies stricter report settings",
   assert.doesNotMatch(JSON.stringify(reported), /fixture-private/);
   const strict = createContractReport(results, [pair], { includeFieldPaths: false });
   assert.doesNotMatch(JSON.stringify(strict), /fieldPaths/);
+});
+
+for (const [mode, predicate] of [["sync", () => false], ["async", async () => false]] as const) {
+  for (const scope of ["flow", "matrix"] as const) {
+    test(mode + " false fails a " + scope + " check", async () => {
+      let skipped = 0;
+      const results = await runContractMatrix({
+        servers: [{ name: pair.server, value: 1 }, { name: "Next", value: 2 }],
+        consumers: [{ name: pair.consumer, value: 1 }],
+        check: ({ server }) => server.value === 2 ? true : scope === "matrix" ? predicate() : runContractFlow([
+          { name: "Predicate", run: predicate },
+          { name: "Later", run() { skipped++; } },
+        ]),
+      });
+      assert.deepEqual(results.map(({ ok }) => ok), [false, true]);
+      const report = createContractReport(results, [pair]);
+      assert.equal(report.ok, false);
+      const failed = report.pairs[0]!;
+      assert.ok(failed.kind === "failed");
+      assert.equal(failed.failure.code, "CHECK_RETURNED_FALSE");
+      assert.equal(skipped, 0);
+      if (scope === "flow") assert.equal(failed.steps?.[1]?.status, "skipped");
+    });
+  }
+}
+
+for (const field of ["required", "results"] as const) {
+  test("rejects missing, blank or non-string pair names and sparse arrays in " + field, () => {
+    for (const key of ["server", "consumer"]) {
+      for (const value of [undefined, null, 1, "", "  "]) {
+        const bad = { ...pair, ok: true as const, [key]: value };
+        for (const fn of [createContractReport, checkRequiredContractPairs]) {
+          assert.throws(() => fn(field === "results" ? [bad] : [], field === "required" ? [bad] : [pair]),
+            { code: "INVALID_CONTRACT_CONFIGURATION", field });
+        }
+      }
+    }
+    assert.throws(() => createContractReport(field === "results" ? Array(1) : [],
+      field === "required" ? Array(1) : [pair]), { code: "INVALID_CONTRACT_CONFIGURATION", field });
+  });
+}
+
+for (const field of ["servers", "consumers"] as const) {
+  test("validates every entry before running the matrix for " + field, async () => {
+    let calls = 0;
+    const axis = [{ name: "valid", value: true }] as const;
+    for (const entries of [[], Array(1), [...axis, null], [...axis, {}], [...axis, { name: "  " }]]) {
+      await assert.rejects(runContractMatrix({
+        servers: axis, consumers: axis, [field]: entries,
+        check() { calls++; },
+      }), { code: "INVALID_CONTRACT_CONFIGURATION", field });
+    }
+    assert.equal(calls, 0);
+  });
+}
+
+test("names the first broken assertion in the report and escapes the Actions summary", async () => {
+  const calls: string[] = [];
+  const results = await runContractMatrix({
+    servers: [{ name: pair.server, value: client }],
+    consumers: [{ name: pair.consumer, value: parsePreferences }],
+    check: () => runContractScenario({
+      name: "Read", client, body: "json", parse: parsePreferences,
+      request: { path: "/preferences?trace=private-query", expectedStatus: 200 },
+      assertResponse: [
+        { name: "First", async check(data) { await Promise.resolve(); calls.push(typeof data.emailNotifications); } },
+        { name: "Checkbox | state", check() { throw new Error("private-message"); } },
+        { name: "Later", check() { calls.push("unexpected"); } },
+      ],
+    }),
+  });
+  assert.deepEqual(calls, ["boolean"]);
+  const report = createContractReport(results, [pair]);
+  assert.match(JSON.stringify(report), /"assertionName":"Checkbox [|] state"/);
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
+  assert.match(formatDeploymentSummary(report, false), /Checkbox &#124; state/);
 });

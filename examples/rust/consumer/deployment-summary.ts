@@ -1,6 +1,7 @@
 import type { ContractReport, JsonContractScenarioFailure } from "http-json-contract";
 
 const reasons = {
+  CHECK_RETURNED_FALSE: "Contract check returned false",
   INVALID_CONTRACT_CONFIGURATION: "Contract configuration is invalid",
   INVALID_REQUEST: "HTTP request configuration is invalid",
   REQUEST_FAILED: "HTTP request failed",
@@ -34,6 +35,7 @@ function describeFailure(failure: JsonContractScenarioFailure) {
   if ("phase" in failure && failure.phase === "assertion") {
     if (failure.code === "TIMEOUT") reason = "Consumer response assertion timed out";
     if (failure.code === "REQUEST_FAILED") reason = "Consumer response assertion was cancelled";
+    if (failure.assertionName) reason += " · " + tableCell(failure.assertionName);
   }
   if (failure.code === "UNEXPECTED_STATUS") {
     reason += ` (expected HTTP ${failure.expectedStatus}, received ${failure.status ?? "none"})`;

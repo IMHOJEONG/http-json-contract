@@ -27,6 +27,10 @@ const invalidScenarios = [
   { name: "unknown body mode", field: "body", body: "text" },
   { name: "missing JSON parser", field: "parse", parse: undefined },
   { name: "parser in empty mode", field: "parse", body: "empty", request: { path: "/empty-response", expectedStatus: 200 } },
+  { name: "an empty check list", field: "assertResponse", assertResponse: [] },
+  { name: "a blank check", field: "assertResponse", assertResponse: [{ name: "  ", check() {} }] },
+  { name: "a missing check", field: "assertResponse", assertResponse: [{ name: "Missing" }] },
+  { name: "duplicate checks", field: "assertResponse", assertResponse: Array(2).fill({ name: "Same", check() {} }) },
   { name: "a non-function response assertion", field: "assertResponse", assertResponse: true },
   { name: "a response assertion in empty mode", field: "assertResponse", body: "empty", parse: undefined, assertResponse() {} },
   { name: "an assertion timeout without an assertion", field: "assertionTimeoutMs", assertionTimeoutMs: 100 },
@@ -320,3 +324,47 @@ for (const [variant, cacheControlCode] of [
     });
   });
 }
+
+for (const cause of ["timeout", "abort"]) {
+  test("named checks stop after " + cause + " even if a pending check resolves later", { timeout: 5000 }, async () => {
+    const controller = new AbortController();
+    let resume!: () => void;
+    let later = false;
+    await assert.rejects(runContractScenario({
+      ...validScenario, body: "json", parse: parsePreferences,
+      request: { path: "/preferences", expectedStatus: 200, signal: controller.signal },
+      assertionTimeoutMs: cause === "timeout" ? 25 : undefined,
+      assertResponse: [
+        { name: "Pending", check() {
+          if (cause === "abort") controller.abort();
+          return new Promise<void>((resolve) => { resume = resolve; });
+        } },
+        { name: "Later", check() { later = true; } },
+      ],
+    }), (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.equal(error.failure.code, cause === "timeout" ? "TIMEOUT" : "REQUEST_FAILED");
+      assert.ok("assertionName" in error.failure && error.failure.assertionName === "Pending");
+      return true;
+    });
+    resume();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(later, false);
+  });
+}
+
+test("a parser cannot remove a validated check while the request is pending", async () => {
+  const checks = [{ name: "Retained", check() { throw new Error("private"); } }];
+  await assert.rejects(runContractScenario({
+    ...validScenario, body: "json",
+    parse(raw) {
+      checks.length = 0;
+      return parsePreferences(raw);
+    },
+    assertResponse: checks,
+  }), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    assert.ok("assertionName" in error.failure && error.failure.assertionName === "Retained");
+    return true;
+  });
+});

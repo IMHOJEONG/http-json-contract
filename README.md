@@ -427,15 +427,26 @@ await runContractScenario({
   body: "json",
   parse: parseTodos,
   assertionTimeoutMs: 500,
-  assertResponse(todos) {
-    assert.deepEqual(todos.map((todo) => todo.completed), [true, false]);
-  },
+  assertResponse: [
+    { name: "목록 크기", check(todos) { assert.equal(todos.length, 2); } },
+    { name: "체크박스 상태", check(todos) {
+      assert.deepEqual(todos.map((todo) => todo.completed), [true, false]);
+    } },
+  ],
 });
 ```
+
+한 조건만 검사할 때는 `assertResponse(todos) { assert.equal(todos.length, 2); }`처럼 함수 하나를 전달해도 됩니다. 배열은 비어 있을 수 없고 각 이름은 비어 있지 않고 고유해야 합니다. 순서대로 실행하며 첫 실패·취소·시간 초과에서 멈춥니다. 전체 목록이 시간 제한 하나를 공유합니다. 예를 들어 두 번째 검사가 실패하면 보고서와 Actions 요약에 `체크박스 상태`가 표시됩니다. `assertionName`은 그대로 공개되므로 ID·토큰·응답 값을 이름에 넣지 마세요.
 
 계약 실패는 `JsonContractScenarioError`의 `failure` 속성으로 읽을 수 있습니다. 동작 단언이 실패하면 `code: "RESPONSE_ASSERTION_FAILED"`와 `phase: "assertion"`이 표시됩니다. `message`에도 같은 정보가 JSON으로 들어갑니다. 콜백의 메시지·원인·응답 값은 리포트에서 빠지며, 요청 경로에 ID가 있으면 `report.pathTemplate`으로 표시할 경로를 지정할 수 있습니다. [파싱 결과와 리포트 회귀 테스트](examples/rust/consumer/scenario.test.ts)
 
 `assertionTimeoutMs`는 파싱과 응답 헤더 검사가 끝난 뒤 단언을 기다리는 시간입니다. 설정한 시간이 지나면 `TIMEOUT`, `request.signal`로 취소하면 `REQUEST_FAILED`와 `aborted: true`를 반환합니다. 두 경우 모두 보고서에 `phase: "assertion"`과 이미 받은 HTTP 상태가 남습니다. 제한 시간을 생략하면 호출자 신호나 단언 결과를 기다립니다. 라이브러리는 결과 대기를 끝내므로 단언 내부에서 시작한 작업까지 중단하려면 해당 작업에서 호출자 신호를 처리해야 합니다. [단언 취소·시간 초과 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+
+#### v0.1.6에서 업그레이드
+
+- 기존 `JsonContractFailure`, `formatContractFailure()`, `checkRequiredContractPairs()`는 HTTP 실패와 `UNKNOWN_ERROR` 구분을 유지합니다. 단언·설정·단계별 실패 정보는 `formatScenarioFailure(testName, error)`와 `createContractReport()`로 읽습니다.
+- `runContractFlow`의 `run`이나 `runContractMatrix`의 `check`가 직접 또는 Promise로 `false`를 반환하면 `CHECK_RETURNED_FALSE`로 실패합니다. 흐름의 이후 단계는 건너뛰고 매트릭스의 다른 조합은 계속 검사합니다. `assertResponse`의 단언은 성공 시 반환값 없이 끝내고 실패 시 예외를 던지세요.
+- 매트릭스의 각 축은 하나 이상의 항목이 필요합니다. 입력·결과·필수 조합에 누락되거나 공백뿐인 이름을 허용하지 않습니다. 배포 판정은 `requireNonEmptyPolicy: true`로 빈 정책도 차단하세요.
 
 파서 누락, 잘못된 본문 모드와 기대 헤더 등 시나리오의 설정 오류는 요청 전에 `ContractConfigurationError`를 던집니다. `TypeError`로 처리할 수 있으며, 구조화된 보고서에서는 `code: "INVALID_CONTRACT_CONFIGURATION"`, `phase: "configuration"`, 설정 범위인 `scope`와 수정할 항목인 `field`를 확인합니다. 예를 들어 JSON 시나리오에서 파서가 누락되면 `scope: "scenario"`, `field: "parse"`가 기록됩니다. 흐름의 단계 설정과 매트릭스의 이름 중복·잘못된 `ok` 값도 같은 코드로 분류합니다. [설정 오류와 보고서 테스트](examples/rust/consumer/flow.test.ts)
 

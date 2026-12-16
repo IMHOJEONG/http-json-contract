@@ -1,6 +1,6 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 `v0.1.6`입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.6 PR](https://github.com/IMHOJEONG/http-json-contract/pull/6)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.7](https://www.npmjs.com/package/http-json-contract/v/0.1.7)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.7 PR](https://github.com/IMHOJEONG/http-json-contract/pull/8)
 
 ## 게시된 개선
 
@@ -12,6 +12,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.3` | MIT 라이선스, 응답 헤더 검증, 엄격한 UTF-8 검사, 응답 크기 제한을 추가했습니다. 동일한 설치본의 타입을 TypeScript 6.0.3과 7.0.2로 확인합니다. [변경 상세](#v013에-반영된-개선) · [게시본 설치 검증](#v013-게시본-설치-검증) |
 | `v0.1.4` | Standard Schema 연결과 필드별 오류 경로, Rust·TypeScript 구·신 버전 조합 검사, 두 레지스트리의 게시본 검증을 추가했습니다. [변경 상세](#v014-변경과-검증) · [게시본 검증](#v014-게시본-검증) |
 | `v0.1.6` | 요청 시나리오의 응답 헤더 검사, 필수 배포 조합의 결과 검증, 호출자 신호로 비동기 파서 대기 취소를 추가했습니다. [변경 상세](#v016-후속-개선과-회귀-검증) · [게시본 검증](#v016-게시본-설치-검증) |
+| `v0.1.7` | 파싱 결과에 이름 있는 단언을 실행하고, 실패한 단계와 서버·소비자 조합을 보고합니다. 단계나 조합 검사가 `false`를 반환하면 실패로 판정합니다. [변경 상세](../CHANGELOG.md) · [게시본 검증](#v017-게시본-설치-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -603,7 +604,25 @@ macOS arm64, Node.js 24.22.1, Rust 1.96.0에서 두 tarball을 별도 소비자�
 | 실패 보고서 | 테스트용 인증 헤더·쿠키·쿼리와 응답을 포함한 예외를 사용했습니다. 경로 템플릿을 적용한 시나리오 오류, JSON 보고서와 Actions 요약에 원래 경로, 응답 값과 내부 오류가 없었습니다. [로그 검사](../examples/rust/consumer/flow.test.ts) |
 | README 첫 실행 | npm용 후보 설치본에서 예제 코드를 추출해 Node.js 22.18.0·24.22.1·26.8.1로 실행했습니다. 정상 응답은 통과했고, 필드 이름 변경은 기대값 `false`와 실제값 `true`의 차이로 검출했습니다. |
 
-이 결과는 게시 전 후보에 대한 검증입니다. 공개 로그에서 식별자를 가리려면 정적인 검사 이름과 경로 템플릿을 사용하고, 동적 필드 경로 표시는 생략하거나 허용 목록으로 제한합니다. [릴리스 초안](../CHANGELOG.md) · [업그레이드 안내](../README.md#v016에서-업그레이드)
+이 결과는 게시 전 후보에 대한 검증입니다. 공개 로그에서 식별자를 가리려면 정적인 검사 이름과 경로 템플릿을 사용하고, 동적 필드 경로 표시는 생략하거나 허용 목록으로 제한합니다. [변경 이력](../CHANGELOG.md) · [업그레이드 안내](../README.md#v016에서-업그레이드)
+
+### v0.1.7 게시본 설치 검증
+
+2026-12-16에 [PR #8](https://github.com/IMHOJEONG/http-json-contract/pull/8)을 `main`에 머지했습니다. [머지 커밋 971b23b](https://github.com/IMHOJEONG/http-json-contract/commit/971b23b9db81642d077aaf74d6a7963cc034a6aa)의 소스는 검수한 `fc7acf8`과 일치했습니다. [main CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49719232427)에서 Linux·macOS·Windows와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합 모두 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버를 포함한 테스트 158개가 통과했습니다. [Linux Node.js 24 잡](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49719232427/job/153158445454)에서 레지스트리 테스트 7개와 TypeScript 5.3.3 업그레이드 검사도 통과했습니다.
+
+[GitHub Packages 게시 잡](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49719634323/job/153159771297)에서 `@imhojeong/http-json-contract@0.1.7`을 게시하고 새 프로젝트에 설치해 ESM으로 불러왔습니다. 게시 파일의 SHA-1은 검수한 스코프 패키지와 일치했습니다.
+
+| 레지스트리 설치본 | DOM 없는 타입 검사 | Rust v1·v2 서버 계약 |
+| --- | --- | --- |
+| [GitHub Packages 검증 로그](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49720173991/job/153161582649) · `@imhojeong/http-json-contract@0.1.7` | TypeScript 6.0.3·7.0.2 통과 | 158개 통과, 실패·생략 0개 |
+| [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.7) · `http-json-contract@0.1.7` · macOS arm64 | TypeScript 6.0.3·7.0.2 통과 | 158개 통과, 실패·취소·생략 0개 |
+| [npm 검증 재실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49720173991/job/153175312747) · `http-json-contract@0.1.7` · Linux | TypeScript 6.0.3·7.0.2 통과 | 158개 통과, 실패·취소·생략 0개 |
+
+공개 후 같은 머지 커밋에서 npm 잡을 다시 실행해 [두 레지스트리 검증 워크플로](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49720173991)가 통과했습니다. 각 잡은 Linux Node.js 24.22.1에서 [설치 검증 스크립트](../examples/rust/run.sh)로 별도 프로젝트를 만들고 npm 잠금 파일에서 설치 버전과 레지스트리 주소를 확인했습니다. Rust 1.96.0으로 빌드한 두 서버는 서로 다른 임시 포트에서 실행했습니다.
+
+2026-12-16 14:07 KST에 [공개 npm 레지스트리](https://registry.npmjs.org/http-json-contract/0.1.7)에 v0.1.7이 등록됐습니다. `latest`가 `0.1.7`을 가리키고, SHA-512와 SHA-1이 머지 커밋에서 빌드한 게시 파일과 일치했습니다.
+
+[첫 npm 검증 잡](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49720173991/job/153161582973)은 공개 전에 120초간 E404를 받아 설치 전에 종료했습니다. 게시 요청이 접수된 뒤 시작한 로컬 자동 검사도 같은 제한에 도달했습니다. 재게시 없이 조회 대기만 연장한 후 macOS Node.js 24.22.1의 새 소비자 프로젝트에서 공개 npm 버전을 설치해 검증했습니다.
 
 ## 갱신 방법
 

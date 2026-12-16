@@ -298,10 +298,16 @@ test("names the first broken assertion in the report and escapes the Actions sum
     consumers: [{ name: pair.consumer, value: parsePreferences }],
     check: () => runContractScenario({
       name: "Read", client, body: "json", parse: parsePreferences,
-      request: { path: "/preferences?trace=private-query", expectedStatus: 200 },
+      request: {
+        path: "/preferences?trace=private-query", expectedStatus: 200,
+        headers: { authorization: "Bearer private-token", cookie: "session=private-cookie" },
+      },
+      report: { pathTemplate: "/:resource" },
       assertResponse: [
         { name: "First", async check(data) { await Promise.resolve(); calls.push(typeof data.emailNotifications); } },
-        { name: "Checkbox | state", check() { throw new Error("private-message"); } },
+        { name: "Checkbox | state", check(data) {
+          throw new Error("private-message " + JSON.stringify(data), { cause: new Error("private-cause") });
+        } },
         { name: "Later", check() { calls.push("unexpected"); } },
       ],
     }),
@@ -309,6 +315,12 @@ test("names the first broken assertion in the report and escapes the Actions sum
   assert.deepEqual(calls, ["boolean"]);
   const report = createContractReport(results, [pair]);
   assert.match(JSON.stringify(report), /"assertionName":"Checkbox [|] state"/);
-  assert.doesNotMatch(JSON.stringify(report), /private-/);
-  assert.match(formatDeploymentSummary(report, false), /Checkbox &#124; state/);
+  const summary = formatDeploymentSummary(report, false);
+  assert.match(summary, /Checkbox &#124; state/);
+  assert.match(JSON.stringify(report), /"path":"\/:resource"/);
+  const error = results[0]?.ok === false ? results[0].error : undefined;
+  assert.ok(error instanceof JsonContractScenarioError);
+  for (const output of [error.message, JSON.stringify(error.failure), JSON.stringify(report), summary]) {
+    assert.doesNotMatch(output, /private-|\/preferences|emailNotifications|ko-KR/);
+  }
 });

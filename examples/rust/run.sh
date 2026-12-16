@@ -39,14 +39,17 @@ for source in "$example_dir"/consumer/*.ts; do
 done
 
 manifest="$package_dir/package.json"
-schema_dependencies=(
+consumer_dependencies=(
   "$(node -p '"zod@" + require(process.argv[1]).devDependencies.zod' "$manifest")"
   "$(node -p '"valibot@" + require(process.argv[1]).devDependencies.valibot' "$manifest")"
 )
+if [[ -n "${TYPESCRIPT_LEGACY_VERSION:-}" ]]; then
+  consumer_dependencies+=("typescript-legacy@npm:typescript@$TYPESCRIPT_LEGACY_VERSION")
+fi
 if [[ -z "${CONTRACT_REGISTRY:-}" && -z "${CONTRACT_ARCHIVE:-}" ]]; then
   pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
   pnpm --dir "$scratch/consumer" add --prefer-offline --ignore-scripts \
-    "$scratch/http-json-contract.tgz" "${schema_dependencies[@]}"
+    "$scratch/http-json-contract.tgz" "${consumer_dependencies[@]}"
   if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
     pnpm --dir "$scratch/consumer" add --save-dev --save-exact --ignore-scripts \
       "typescript@$TYPESCRIPT_COMPAT_VERSION"
@@ -55,7 +58,7 @@ else
   version="$(node -p 'require(process.argv[1]).version' "$manifest")"
   config="$scratch/user.npmrc"
   expected_registry="$registry"
-  release_dependencies=("${CONTRACT_ARCHIVE:-$package@$version}" "${schema_dependencies[@]}")
+  release_dependencies=("${CONTRACT_ARCHIVE:-$package@$version}" "${consumer_dependencies[@]}")
   if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
     release_dependencies+=("typescript@$TYPESCRIPT_COMPAT_VERSION")
   fi
@@ -102,6 +105,13 @@ check_installed_types() {
 check_installed_types "$package_dir/node_modules/typescript/bin/tsc"
 if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
   check_installed_types "$scratch/consumer/node_modules/typescript/bin/tsc"
+fi
+if [[ -n "${TYPESCRIPT_LEGACY_VERSION:-}" ]]; then
+  # Use the compiler's Fetch declarations independently of newer Node and schema validator types.
+  legacy_tsc="$scratch/consumer/node_modules/typescript-legacy/bin/tsc"
+  node "$legacy_tsc" --noEmit --strict --skipLibCheck false --module NodeNext --target ES2022 \
+    --lib ES2022,DOM --typeRoots "$scratch/no-ambient-types" "$scratch/consumer/upgrade-types.ts"
+  printf 'Upgrade fixture passed with TypeScript %s (ES2022, DOM)\n' "$TYPESCRIPT_LEGACY_VERSION"
 fi
 
 cargo build --locked --manifest-path "$example_dir/Cargo.toml" --target-dir "$example_dir/target"

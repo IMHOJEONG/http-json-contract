@@ -218,7 +218,9 @@ export function formatContractFailure(
   };
 }
 
-type ResponseAssertion<T> = (data: NoInfer<T>) => void | Promise<void>;
+// Defer inference to the parser without requiring the NoInfer intrinsic in TypeScript 5.3.
+type AssertionInput<T> = [T][T extends unknown ? 0 : never];
+type ResponseAssertion<T> = (data: AssertionInput<T>) => void | Promise<void>;
 
 export interface NamedResponseAssertion<T> {
   readonly name: string;

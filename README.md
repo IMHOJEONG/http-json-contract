@@ -4,7 +4,7 @@ Rust 서버의 HTTP JSON 응답을 **기존 TypeScript 파서로 읽어**, 앱�
 
 [npm 패키지](https://www.npmjs.com/package/http-json-contract) · [GitHub 저장소와 예제](https://github.com/IMHOJEONG/http-json-contract)
 
-[본문 없는 응답과 오류 코드](#본문-없는-응답-계약) · [개선 이력과 다음 작업](docs/improvements.md)
+[첫 계약 테스트](#실제-rust-서버와-첫-계약-테스트-실행) · [본문 없는 응답과 오류 코드](#본문-없는-응답-계약) · [개선 이력과 다음 작업](docs/improvements.md)
 
 ## npm으로 설치
 
@@ -13,6 +13,8 @@ Node.js 22.18.0 이상에서 사용할 수 있는 ESM 패키지이며, 런타임
 ```bash
 npm install -D http-json-contract
 ```
+
+설치 후 [첫 계약 테스트](#실제-rust-서버와-첫-계약-테스트-실행)에서 `200 OK`와 JSON 파싱이 모두 성공해도 알림 설정이 바뀌는 사례를 재현할 수 있습니다. 이 예제는 v0.1.6과 v0.1.7에서 모두 실행할 수 있습니다. v0.1.7의 [이름 있는 단언](#파싱-결과의-동작-검사-v017)은 검사에 실패한 조건도 알려 줍니다.
 
 ### 운영체제와 Node.js 지원 범위
 
@@ -104,6 +106,19 @@ test("preserves an explicit email notification opt-out", async () => {
 export API_BASE_URL=http://127.0.0.1:49152
 node --test preferences.contract.test.mts
 RENAME_FIELD=1 node --test preferences.contract.test.mts
+```
+
+Windows PowerShell에서는 같은 테스트를 아래처럼 실행합니다. 주소는 서버가 출력한 값으로 바꿉니다.
+
+```powershell
+$env:API_BASE_URL = "http://127.0.0.1:49152"
+node --test preferences.contract.test.mts
+$env:RENAME_FIELD = "1"
+try {
+  node --test preferences.contract.test.mts
+} finally {
+  Remove-Item Env:RENAME_FIELD
+}
 ```
 
 ## 공개 API
@@ -265,6 +280,8 @@ assert.equal(metadata.headers.get("etag"), '"docs-v1"');
 
 v0.1.5부터 동적 경로가 있는 테스트에서 `formatContractFailure()`의 세 번째 인자로 정적인 `pathTemplate`을 지정할 수 있습니다. 두 인자만 사용하면 리포트의 `path`에는 쿼리를 제외한 요청 경로가 표시됩니다. 실제 ID가 들어갈 수 있는 요청에는 `/api/todos/:id`처럼 작성합니다. 이 옵션은 포맷된 리포트에 적용되므로 CI에는 정적인 테스트 이름과 포맷된 결과를 출력합니다.
 
+공개 로그에는 `formatContractFailure()`, `formatScenarioFailure()` 또는 `createContractReport()`의 결과를 사용합니다. 원본 오류의 `cause`와 매트릭스의 `error`에는 파서가 받은 본문이나 인증 정보가 남을 수 있습니다. 서버·소비자·단계·단언 이름은 그대로 표시하므로 고정된 공개 이름을 지정합니다. 서버 주소의 `origin`과 경로에 노출해도 되는 정보만 담고, 경로에 실제 ID가 있으면 시나리오의 `report.pathTemplate`을 지정합니다.
+
 응답 객체의 동적 키가 스키마 검사 경로에 들어갈 수 있으면 `includeFieldPaths: false`로 리포트의 `fieldPaths`를 생략합니다. 응답의 상태, 오류 코드와 스키마 실패 단계는 계속 표시됩니다. [Zod·Valibot 로그 검증](examples/rust/consumer/ci-examples.test.ts)
 
 v0.1.6의 `allowedFieldPaths`로 공개할 스키마 경로를 지정할 수 있습니다. 정확한 경로인 `todos[1].completed`나 일부 숫자 인덱스를 `[*]`로 바꾼 `teams[0].todos[*].completed`를 허용하면, 리포트에는 일치한 허용 목록 값이 표시됩니다. `[*]`는 숫자 인덱스와 일치합니다. 일치하는 경로가 없으면 빈 배열을 표시하고, `includeFieldPaths: false`를 함께 쓰면 `fieldPaths`를 생략합니다. [허용 목록 예제](examples/rust/consumer/schema-failure-example.ts)
@@ -369,10 +386,13 @@ Rust 예제의 `PATCH /documents/42`는 `summary`를 생략하면 원래 값 `"I
   shell: bash
   env:
     TYPESCRIPT_COMPAT_VERSION: '7.0.2'
+    TYPESCRIPT_LEGACY_VERSION: ${{ matrix.os == 'ubuntu-latest' && matrix.node.version-file && '5.3.3' || '' }}
   run: pnpm test:example
 ```
 
 [`test:example` 실행 스크립트](examples/rust/run.sh)는 빌드한 패키지 tarball을 임시 TypeScript 프로젝트에 설치합니다. CI는 같은 설치본과 업그레이드 예제를 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 각각 검사합니다. 그다음 Rust v1·v2 서버를 서로 다른 임시 포트에서 실행하고 주소를 `API_BASE_URL`과 `CANDIDATE_API_BASE_URL`로 넘깁니다. 소비자의 모든 `*.test.ts`를 실행한 뒤 두 서버를 종료합니다. 저장소 루트에서 `TYPESCRIPT_COMPAT_VERSION=7.0.2 pnpm test:example`로 같은 검사를 실행할 수 있습니다. [업그레이드 타입 검사](examples/rust/consumer/upgrade-types.ts) · [배포 조합 테스트](examples/rust/consumer/version-compatibility.test.ts)
+
+Linux Node.js 24 잡에는 TypeScript 5.3.3으로 설치본의 선언 파일과 업그레이드 예제를 읽는 검사도 있습니다. 이 검사는 `ES2022,DOM` 타입으로 Fetch API를 제공하며, TypeScript 6·7의 전체 소비자 검사와 범위가 다릅니다. 로컬에서 함께 실행하려면 `TYPESCRIPT_LEGACY_VERSION=5.3.3 TYPESCRIPT_COMPAT_VERSION=7.0.2 pnpm test:example`을 사용합니다.
 
 Actions의 **Summary**에는 배포 정책의 판정과 실패한 Rust·TypeScript 조합이 표시됩니다. 각 행에서 필수 여부, 실패한 단계, 오류 코드와 HTTP 상태를 확인할 수 있습니다. 기본 정책의 선택 조합 실패는 요약에 남고 잡은 통과합니다. `REQUIRE_SERVER_ROLLBACK=1`에서 롤백 필수 조합이 실패하면 잡도 실패합니다. 서버가 주소를 내기 전에 종료되거나 기동 대기 시간이 지나면 별도의 **Rust server startup failed** 요약을 씁니다. [GitHub Actions 작업 요약](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [요약 생성 코드](examples/rust/consumer/deployment-summary.ts)
 
@@ -452,7 +472,7 @@ await runContractScenario({
 
 #### 여러 요청 단계와 CI 보고서 (v0.1.7)
 
-`runContractFlow([{ name, run }, ...])`는 단계 이름을 검증하고 요청을 순서대로 실행합니다. 모든 단계가 통과하면 결과를 반환합니다. 실패하면 `ContractFlowError.result`에 현재 단계의 실패와 이후 단계의 `skipped`가 남습니다. `runContractMatrix()` 안에서 호출하면 `checkRequiredContractPairs()`가 실제 단계와 시나리오 실패 코드를 보존합니다.
+`runContractFlow([{ name, run }, ...])`는 단계 이름을 검증하고 요청을 순서대로 실행합니다. 모든 단계가 통과하면 결과를 반환합니다. 실패하면 `ContractFlowError.result`에 현재 단계의 실패와 이후 단계의 `skipped`가 남습니다. `runContractMatrix()` 안에서 호출한 흐름의 단계와 시나리오 실패 코드는 `createContractReport()`로 확인합니다. `checkRequiredContractPairs()`는 v0.1.6의 HTTP 오류 형식을 유지하므로 흐름 자체가 던진 오류에는 `UNKNOWN_ERROR`를 반환합니다.
 
 `createContractReport(results, required)`는 조합별 상태와 통과·실패·미실행 건수를 반환합니다. 필수 조합의 실패·누락·중복이 있으면 `report.ok`가 `false`입니다. 선택 조합도 집계에 포함됩니다. 실패한 흐름의 단계 목록도 함께 제공하므로 CI에서 어느 요청이 실패했는지 확인할 수 있습니다. [단계 및 매트릭스 테스트](examples/rust/consumer/flow.test.ts)
 

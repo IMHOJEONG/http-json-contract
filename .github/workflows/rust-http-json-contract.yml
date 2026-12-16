@@ -54,4 +54,5 @@ jobs:
         shell: bash
         env:
           TYPESCRIPT_COMPAT_VERSION: '7.0.2'
+          TYPESCRIPT_LEGACY_VERSION: ${{ matrix.os == 'ubuntu-latest' && matrix.node.version-file && '5.3.3' || '' }}
         run: pnpm test:example

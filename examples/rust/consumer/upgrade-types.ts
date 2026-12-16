@@ -1,4 +1,7 @@
-import { formatContractFailure, type JsonContractErrorCode, type JsonContractFailure, type RequiredContractPairFailure } from "http-json-contract";
+import {
+  formatContractFailure, runContractScenario,
+  type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
+} from "http-json-contract";
 
 const previousErrorMessages = {
   INVALID_REQUEST: "Invalid request",
@@ -27,4 +30,21 @@ export function httpStatus(failure: JsonContractFailure) {
 
 export function legacyStatus(error: unknown, pair: RequiredContractPairFailure) {
   return httpStatus(pair.kind === "failed" ? pair.failure : formatContractFailure("HTTP", error));
+}
+
+// A compiler that cannot resolve the assertion input can silently turn it into any.
+export function assertParserInference(client: JsonContractRequestClient) {
+  return runContractScenario({
+    name: "Todo state", client, body: "json",
+    request: { path: "/todos", expectedStatus: 200 },
+    parse: async (raw): Promise<{ completed: boolean }> => JSON.parse(raw),
+    assertResponse: [{
+      name: "Checkbox",
+      check(todo) {
+        if (todo.completed !== false) throw new Error("Expected an open Todo");
+        // @ts-expect-error The parser only exposes completed.
+        type RenamedField = typeof todo.is_completed;
+      },
+    }],
+  });
 }

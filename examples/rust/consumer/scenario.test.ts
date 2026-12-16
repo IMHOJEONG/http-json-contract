@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createJsonContractClient, runContractScenario, type JsonContractScenario } from "http-json-contract";
+import {
+  ContractConfigurationError, createContractReport, createJsonContractClient, JsonContractScenarioError, runContractScenario,
+  type JsonContractScenario,
+} from "http-json-contract";
 import { parsePreferences } from "./preferences.ts";
 
 const baseUrl = process.env.API_BASE_URL;
@@ -15,30 +18,216 @@ const validScenario: JsonContractScenario = {
 };
 
 const invalidScenarios = [
-  { name: "omitted status", request: { path: "/preferences" } },
-  { name: "string status", request: { path: "/preferences", expectedStatus: "200" } },
-  { name: "fractional status", request: { path: "/preferences", expectedStatus: 200.5 } },
-  { name: "informational status", request: { path: "/preferences", expectedStatus: 103 } },
-  { name: "out-of-range status", request: { path: "/preferences", expectedStatus: 600 } },
-  { name: "unknown body mode", body: "text" },
-  { name: "missing JSON parser", parse: undefined },
-  { name: "parser in empty mode", body: "empty", request: { path: "/empty-response", expectedStatus: 200 } },
-  { name: "a non-record header expectation", expectedResponseHeaders: [["Location", "/preferences"]] },
-  { name: "a non-string header expectation", expectedResponseHeaders: { Location: 10 } },
-  { name: "an invalid header name", expectedResponseHeaders: { "invalid name": "value" } },
-  { name: "a duplicate header expectation", expectedResponseHeaders: { Location: "first", location: "second" } },
-  { name: "an invalid header value", expectedResponseHeaders: { Location: "fixture-value\r\nsecond" } },
-  { name: "a JSON header expectation on a client without metadata", expectedResponseHeaders: { Location: "/preferences" }, client: { request: client.request } },
+  { name: "omitted request options", field: "request", request: undefined },
+  { name: "omitted status", field: "expectedStatus", request: { path: "/preferences" } },
+  { name: "string status", field: "expectedStatus", request: { path: "/preferences", expectedStatus: "200" } },
+  { name: "fractional status", field: "expectedStatus", request: { path: "/preferences", expectedStatus: 200.5 } },
+  { name: "informational status", field: "expectedStatus", request: { path: "/preferences", expectedStatus: 103 } },
+  { name: "out-of-range status", field: "expectedStatus", request: { path: "/preferences", expectedStatus: 600 } },
+  { name: "unknown body mode", field: "body", body: "text" },
+  { name: "missing JSON parser", field: "parse", parse: undefined },
+  { name: "parser in empty mode", field: "parse", body: "empty", request: { path: "/empty-response", expectedStatus: 200 } },
+  { name: "an empty check list", field: "assertResponse", assertResponse: [] },
+  { name: "a blank check", field: "assertResponse", assertResponse: [{ name: "  ", check() {} }] },
+  { name: "a missing check", field: "assertResponse", assertResponse: [{ name: "Missing" }] },
+  { name: "duplicate checks", field: "assertResponse", assertResponse: Array(2).fill({ name: "Same", check() {} }) },
+  { name: "a non-function response assertion", field: "assertResponse", assertResponse: true },
+  { name: "a response assertion in empty mode", field: "assertResponse", body: "empty", parse: undefined, assertResponse() {} },
+  { name: "an assertion timeout without an assertion", field: "assertionTimeoutMs", assertionTimeoutMs: 100 },
+  { name: "a zero assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 0, assertResponse() {} },
+  { name: "a fractional assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 1.5, assertResponse() {} },
+  { name: "an assertion timeout above the timer range", field: "assertionTimeoutMs", assertionTimeoutMs: 2_147_483_648, assertResponse() {} },
+  { name: "a non-record header expectation", field: "expectedResponseHeaders", expectedResponseHeaders: [["Location", "/preferences"]] },
+  { name: "a non-string header expectation", field: "expectedResponseHeaders", expectedResponseHeaders: { Location: 10 } },
+  { name: "an invalid header name", field: "expectedResponseHeaders", expectedResponseHeaders: { "invalid name": "value" } },
+  { name: "a duplicate header expectation", field: "expectedResponseHeaders", expectedResponseHeaders: { Location: "first", location: "second" } },
+  { name: "an invalid header value", field: "expectedResponseHeaders", expectedResponseHeaders: { Location: "fixture-value\r\nsecond" } },
+  { name: "a JSON header expectation on a client without metadata", field: "client", expectedResponseHeaders: { Location: "/preferences" }, client: { request: client.request } },
+  { name: "a JSON scenario without a client", field: "client", client: undefined },
+  { name: "an empty-body scenario on a client without that method", field: "client", body: "empty", parse: undefined, client: { request: client.request } },
 ];
 
-for (const { name, ...overrides } of invalidScenarios) {
+for (const { name, field, ...overrides } of invalidScenarios) {
   test(`rejects a JavaScript scenario with ${name} before performing I/O`, async (context) => {
     const fetch = context.mock.method(globalThis, "fetch");
     const scenario = { ...validScenario, ...overrides } as unknown as JsonContractScenario;
-    await assert.rejects(runContractScenario(scenario), TypeError);
+    await assert.rejects(runContractScenario(scenario), (error) => {
+      assert.ok(error instanceof TypeError);
+      assert.ok(error instanceof ContractConfigurationError);
+      assert.equal(error.name, "TypeError");
+      assert.equal(error.code, "INVALID_CONTRACT_CONFIGURATION");
+      assert.equal(error.scope, "scenario");
+      assert.equal(error.field, field);
+      return true;
+    });
     assert.equal(fetch.mock.callCount(), 0);
   });
 }
+
+type TodoList = { todos: { id: number; completed: boolean }[] };
+
+function parseTodos(body: string): TodoList {
+  return JSON.parse(body) as TodoList;
+}
+
+test("a typed response assertion accepts added fields from Rust", async () => {
+  await runContractScenario({
+    name: "additive Todo response",
+    client,
+    request: { path: "/todos/schema/additive", expectedStatus: 200 },
+    body: "json",
+    parse: async (body) => parseTodos(body),
+    expectedResponseHeaders: { "content-type": "application/json" },
+    async assertResponse(data) {
+      const completionStates: boolean[] = data.todos.map((todo) => todo.completed);
+      assert.deepEqual(completionStates, [true, false]);
+    },
+  });
+});
+
+for (const variant of ["renamed", "string-completed", "null-completed", "missing-completed"]) {
+  test(`detects a behavior change after successfully parsing the ${variant} JSON`, async () => {
+    let assertions = 0;
+    await assert.rejects(runContractScenario({
+      name: "Todo checkbox states",
+      client,
+      request: { path: `/todos/schema/${variant}?trace=fixture-query`, expectedStatus: 200 },
+      body: "json",
+      parse: parseTodos,
+      report: { pathTemplate: "/todos/schema/:variant" },
+      assertResponse(data) {
+        assertions++;
+        assert.deepEqual(data.todos.map(({ completed }) => completed), [true, false], "fixture-assertion-message");
+      },
+    }), (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.deepEqual(error.failure, {
+        testName: "Todo checkbox states",
+        code: "RESPONSE_ASSERTION_FAILED",
+        phase: "assertion",
+        method: "GET",
+        path: "/todos/schema/:variant",
+        expectedStatus: 200,
+        status: 200,
+      });
+      assert.deepEqual(JSON.parse(error.message), error.failure);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    assert.equal(assertions, 1);
+  });
+}
+
+test("awaits a rejected async assertion and omits its message and cause", async () => {
+  await assert.rejects(runContractScenario({
+    ...creation,
+    async assertResponse() {
+      await Promise.resolve();
+      throw new Error("fixture-async-assertion-message");
+    },
+  }), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    assert.equal(error.failure.code, "RESPONSE_ASSERTION_FAILED");
+    assert.equal(error.message.includes("fixture-async-assertion-message"), false);
+    assert.equal(error.cause, undefined);
+    return true;
+  });
+});
+
+for (const [interruption, lateCompletion] of [
+  ["cancel", "resolve"], ["cancel", "reject"], ["timeout", "reject"],
+] as const) {
+  test(`ends an async assertion on ${interruption} before a late ${lateCompletion}`, { timeout: 5_000 }, async () => {
+    const controller = new AbortController();
+    const timedOut = interruption === "timeout";
+    let notifyStarted!: () => void;
+    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    let settleAssertion!: () => void;
+    const result = runContractScenario({
+      ...validScenario,
+      client,
+      request: { path: "/preferences?trace=fixture-assertion-query", expectedStatus: 200, signal: controller.signal },
+      expectedResponseHeaders: { "content-type": "application/json" },
+      assertionTimeoutMs: timedOut ? 25 : undefined,
+      assertResponse() {
+        return new Promise<void>((resolve, reject) => {
+          settleAssertion = lateCompletion === "resolve" ? resolve : () => reject(new Error("fixture-late-assertion"));
+          notifyStarted();
+        });
+      },
+    });
+    const checked = assert.rejects(result, (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.deepEqual(error.failure, {
+        testName: validScenario.name,
+        code: timedOut ? "TIMEOUT" : "REQUEST_FAILED",
+        phase: "assertion",
+        method: "GET",
+        path: "/preferences",
+        expectedStatus: 200,
+        status: 200,
+        ...(timedOut ? {} : { aborted: true }),
+      });
+      assert.deepEqual(JSON.parse(error.message), error.failure);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    try {
+      await Promise.race([started, checked]);
+      if (!timedOut) controller.abort(new Error("fixture-assertion-cancellation"));
+      await checked;
+      assert.equal(controller.signal.aborted, !timedOut);
+    } finally {
+      settleAssertion?.();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+test("starts the assertion timeout after the parser completes", { timeout: 5_000 }, async () => {
+  let parsed = false;
+  await runContractScenario({
+    ...validScenario,
+    async parse(body) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      parsed = true;
+      return parsePreferences(body);
+    },
+    assertionTimeoutMs: 1,
+    assertResponse(data) {
+      assert.equal(parsed, true);
+      assert.equal(data.emailNotifications, false);
+    },
+  });
+});
+
+test("an untyped predicate returning false cannot pass as a response assertion", async () => {
+  await assert.rejects(runContractScenario({
+    ...validScenario,
+    assertResponse: () => false,
+  } as unknown as JsonContractScenario), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    assert.equal(error.failure.code, "RESPONSE_ASSERTION_FAILED");
+    return true;
+  });
+});
+
+test("reports a parser rejection structurally without running the response assertion", async () => {
+  let asserted = false;
+  await assert.rejects(runContractScenario({
+    ...validScenario,
+    parse() { throw new Error("fixture-parser-message"); },
+    assertResponse() { asserted = true; },
+  }), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    assert.equal(error.failure.code, "PARSER_ERROR");
+    assert.deepEqual(JSON.parse(error.message), error.failure);
+    assert.equal(error.message.includes("fixture-parser-message"), false);
+    assert.equal(error.cause, undefined);
+    return true;
+  });
+  assert.equal(asserted, false);
+});
 
 const creation = {
   name: "create preferences",
@@ -81,8 +270,8 @@ for (const { query, code } of [
       },
     };
     await assert.rejects(runContractScenario(scenario), (error) => {
-      assert.ok(error instanceof Error);
-      assert.deepEqual(JSON.parse(error.message), {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.deepEqual(error.failure, {
         testName: "create preferences",
         code,
         method: "POST",
@@ -91,9 +280,91 @@ for (const { query, code } of [
         status: 201,
         headerName: "location",
       });
+      assert.deepEqual(JSON.parse(error.message), error.failure);
       assert.equal(error.cause, undefined);
       return true;
     });
     assert.equal(parserCalls, 1);
   });
 }
+
+for (const [variant, cacheControlCode] of [
+  ["missing", "MISSING_RESPONSE_HEADER"],
+  ["mixed", "UNEXPECTED_RESPONSE_HEADER"],
+] as const) {
+  test(`reports every required header violation from a real Rust ${variant} response`, async () => {
+    await assert.rejects(runContractScenario({
+      name: "document cache headers",
+      client,
+      request: { path: `/documents/cache-headers/${variant}`, method: "HEAD", expectedStatus: 200 },
+      body: "empty",
+      expectedResponseHeaders: { ETag: '"docs-v1"', "Cache-Control": "max-age=60" },
+    }), (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      const failure = {
+        testName: "document cache headers",
+        code: cacheControlCode,
+        headerName: "cache-control",
+        method: "HEAD",
+        path: `/documents/cache-headers/${variant}`,
+        expectedStatus: 200,
+        status: 200,
+        headerFailures: [
+          { code: cacheControlCode, headerName: "cache-control" },
+          { code: "MISSING_RESPONSE_HEADER", headerName: "etag" },
+        ],
+      };
+      assert.deepEqual(error.failure, failure);
+      assert.deepEqual(JSON.parse(error.message), failure);
+      const pair = { server: "Rust", consumer: "TypeScript" };
+      const report = createContractReport([{ ...pair, ok: false, error }], [pair]);
+      assert.deepEqual(report.pairs, [{ ...pair, required: true, kind: "failed", failure }]);
+      assert.doesNotMatch(JSON.stringify(report), /max-age|docs-v1/);
+      return true;
+    });
+  });
+}
+
+for (const cause of ["timeout", "abort"]) {
+  test("named checks stop after " + cause + " even if a pending check resolves later", { timeout: 5000 }, async () => {
+    const controller = new AbortController();
+    let resume!: () => void;
+    let later = false;
+    await assert.rejects(runContractScenario({
+      ...validScenario, body: "json", parse: parsePreferences,
+      request: { path: "/preferences", expectedStatus: 200, signal: controller.signal },
+      assertionTimeoutMs: cause === "timeout" ? 25 : undefined,
+      assertResponse: [
+        { name: "Pending", check() {
+          if (cause === "abort") controller.abort();
+          return new Promise<void>((resolve) => { resume = resolve; });
+        } },
+        { name: "Later", check() { later = true; } },
+      ],
+    }), (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.equal(error.failure.code, cause === "timeout" ? "TIMEOUT" : "REQUEST_FAILED");
+      assert.ok("assertionName" in error.failure && error.failure.assertionName === "Pending");
+      return true;
+    });
+    resume();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(later, false);
+  });
+}
+
+test("a parser cannot remove a validated check while the request is pending", async () => {
+  const checks = [{ name: "Retained", check() { throw new Error("private"); } }];
+  await assert.rejects(runContractScenario({
+    ...validScenario, body: "json",
+    parse(raw) {
+      checks.length = 0;
+      return parsePreferences(raw);
+    },
+    assertResponse: checks,
+  }), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    assert.ok("assertionName" in error.failure && error.failure.assertionName === "Retained");
+    return true;
+  });
+});

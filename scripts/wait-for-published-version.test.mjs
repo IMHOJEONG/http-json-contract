@@ -40,6 +40,7 @@ async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {
     const npmrc = join(scratch, "user.npmrc");
     await writeFile(npmrc, name.startsWith("@") ? "@imhojeong:registry=" + registry + "\n" : "");
 
+    const started = performance.now();
     const result = await exec(process.execPath, [script, name, version, registry, npmrc, String(wait), "200"], {
       cwd: scratch,
       env: { ...process.env, npm_config_cache: join(scratch, "cache"), NO_PROXY: "127.0.0.1" },
@@ -50,7 +51,7 @@ async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {
     );
     assert.ok(requests.every((path) => path === "/" + name),
       JSON.stringify({ requests, output: result.output }));
-    return { ...result, requests: requests.length };
+    return { ...result, requests: requests.length, elapsedMs: performance.now() - started };
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -58,12 +59,14 @@ async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {
   }
 }
 
-test("retries a 404 until the exact version is visible", async () => {
-  const result = await lookup([{ status: 404 }, { status: 200 }]);
-  assert.equal(result.status, 0, result.output);
-  assert.equal(result.requests, 2);
-  assert.match(result.output, /Found published http-json-contract@0\.1\.4/);
-});
+for (const misses of [1, 2]) {
+  test(`finds the exact version on attempt ${misses + 1} after HTTP 404`, async () => {
+    const result = await lookup([...Array(misses).fill({ status: 404 }), { status: 200 }]);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(result.requests, misses + 1);
+    assert.match(result.output, /Found published http-json-contract@0\.1\.4/);
+  });
+}
 
 test("keeps waiting when a scoped package only has the previous version", async () => {
   const result = await lookup([{ status: 200, version: "0.1.3" }, { status: 200 }], {
@@ -75,10 +78,15 @@ test("keeps waiting when a scoped package only has the previous version", async 
 });
 
 test("stops at the deadline when the exact version stays unavailable", async () => {
-  const result = await lookup([{ status: 404 }], { wait: 3_200 });
+  const wait = 3_200;
+  const result = await lookup([{ status: 404 }], { wait });
   assert.equal(result.status, 1, result.output);
-  assert.ok(result.requests > 1);
-  assert.match(result.output, /Timed out waiting.*after 3200 ms \(E404\)/);
+  // A retry can exhaust the remaining budget while npm starts, before another HTTP request arrives.
+  assert.ok(result.requests >= 1, result.output);
+  assert.match(result.output, /Waiting for .* to appear in the registry \(E404\)/);
+  assert.ok(result.elapsedMs >= wait, `Exited after ${result.elapsedMs} ms: ${result.output}`);
+  const timeout = `Timed out waiting for http-json-contract@${version} after ${wait} ms (E404)`;
+  assert.ok(result.output.includes(timeout), result.output);
 });
 
 for (const status of [401, 403, 500]) {

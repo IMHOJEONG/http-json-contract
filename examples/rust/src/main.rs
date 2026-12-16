@@ -7,7 +7,7 @@ use axum::{
         header::{AUTHORIZATION, CONTENT_TYPE},
     },
     response::{IntoResponse, Response},
-    routing::{delete, get},
+    routing::{delete, get, head},
 };
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,14 @@ async fn documents() -> impl IntoResponse {
             },
         ]),
     )
+}
+
+async fn document_cache_headers(Path(variant): Path<String>) -> Response {
+    match variant.as_str() {
+        "missing" => StatusCode::OK.into_response(),
+        "mixed" => (StatusCode::OK, [("cache-control", "max-age=0")]).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 const DOCUMENT_IDS: [u64; 3] = [
@@ -198,6 +206,7 @@ async fn authenticated_todo(Path(id): Path<String>, headers: HeaderMap) -> Respo
 enum Completion {
     Boolean(bool),
     Text(&'static str),
+    Null,
 }
 
 #[derive(Serialize)]
@@ -239,6 +248,8 @@ async fn schema_todos(Path(example): Path<String>) -> Response {
         "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
         "renamed" => (None, Some(false), None),
         "string-completed" => (Some(Completion::Text("false")), None, None),
+        "null-completed" => (Some(Completion::Null), None, None),
+        "missing-completed" => (None, None, None),
         "report-fixture" => (
             Some(Completion::Text("schema-log-body-fixture")),
             None,
@@ -353,6 +364,10 @@ async fn main() -> std::io::Result<()> {
     };
     let app = Router::new()
         .route("/documents", get(documents))
+        .route(
+            "/documents/cache-headers/{variant}",
+            head(document_cache_headers),
+        )
         .route("/documents/ids", get(document_ids))
         .route("/documents/ids/numeric", get(numeric_document_ids))
         .route(

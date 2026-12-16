@@ -1,0 +1,21 @@
+# 변경 이력
+
+## v0.1.7 게시 전 초안
+
+HTTP 200과 JSON 파싱이 성공해도 서버가 필드 이름을 바꾸면 앱이 잘못된 기본값을 사용할 수 있습니다. 이제 기존 파서가 반환한 값에 단언을 추가하고, 실패한 조건을 단계별로 확인할 수 있습니다.
+
+### 새 기능
+
+- `runContractScenario()`의 `assertResponse`에 함수 하나 또는 이름 있는 단언 목록을 전달합니다. 단언은 순서대로 실행하며 첫 실패에서 멈춥니다. `assertionTimeoutMs`는 전체 목록에 적용됩니다.
+- `runContractFlow()`는 실패한 단계와 실행하지 않은 단계를 구분합니다. `createContractReport()`는 필수 조합과 선택 조합을 따로 표시합니다. 배포 판정에는 `requireNonEmptyPolicy: true`를 권장합니다.
+- `formatScenarioFailure()`와 `JsonContractScenarioError.failure`에서 설정·헤더·응답 단언 오류를 확인합니다. 여러 헤더가 계약을 위반하면 `headerFailures`에 함께 기록됩니다.
+- Rust 예제의 GitHub Actions 요약에는 실패한 서버와 앱 조합, 단계, 원인이 표시됩니다. 서버 기동 실패에는 별도 안내가 표시됩니다.
+
+### v0.1.6 사용자가 확인할 사항
+
+- `runContractMatrix()`의 `check`가 동기 또는 비동기로 `false`를 반환하면 해당 조합이 실패합니다. 이전에 반환값을 무시하던 콜백은 확인하세요. 새 흐름의 `run`에도 같은 규칙이 적용됩니다.
+- 서버와 소비자 목록은 각각 한 항목 이상이어야 합니다. 필수 조합과 결과에 누락된 이름이나 공백뿐인 이름이 있으면 `ContractConfigurationError`가 발생합니다.
+- `formatContractFailure()`와 `checkRequiredContractPairs()`는 기존 HTTP 실패 형식을 유지합니다. 시나리오와 흐름의 세부 진단에는 각각 `formatScenarioFailure()`와 `createContractReport()`를 사용하세요.
+- 단언 이름은 로그에 표시됩니다. 정적 이름을 사용하고 동적 경로는 `pathTemplate`, 동적 스키마 키는 `includeFieldPaths: false` 또는 `allowedFieldPaths`로 보호하세요.
+
+[사용 예제](README.md#파싱-결과의-동작-검사-v017) · [검증 이력](docs/improvements.md#v017-후보와-실제-웹-경계-계약)

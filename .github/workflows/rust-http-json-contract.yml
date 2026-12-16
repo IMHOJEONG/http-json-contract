@@ -50,8 +50,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node.version-file
         run: node --test scripts/wait-for-published-version.test.mjs
 
-      - name: Verify installed types and test the real Rust servers
+      - name: Verify installed types, Rust contracts, and deployment combinations
         shell: bash
         env:
           TYPESCRIPT_COMPAT_VERSION: '7.0.2'
+          TYPESCRIPT_LEGACY_VERSION: ${{ matrix.os == 'ubuntu-latest' && matrix.node.version-file && '5.3.3' || '' }}
         run: pnpm test:example

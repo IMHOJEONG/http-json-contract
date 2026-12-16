@@ -39,14 +39,17 @@ for source in "$example_dir"/consumer/*.ts; do
 done
 
 manifest="$package_dir/package.json"
-schema_dependencies=(
+consumer_dependencies=(
   "$(node -p '"zod@" + require(process.argv[1]).devDependencies.zod' "$manifest")"
   "$(node -p '"valibot@" + require(process.argv[1]).devDependencies.valibot' "$manifest")"
 )
+if [[ -n "${TYPESCRIPT_LEGACY_VERSION:-}" ]]; then
+  consumer_dependencies+=("typescript-legacy@npm:typescript@$TYPESCRIPT_LEGACY_VERSION")
+fi
 if [[ -z "${CONTRACT_REGISTRY:-}" && -z "${CONTRACT_ARCHIVE:-}" ]]; then
   pnpm --dir "$package_dir" pack --out "$scratch/http-json-contract.tgz"
   pnpm --dir "$scratch/consumer" add --prefer-offline --ignore-scripts \
-    "$scratch/http-json-contract.tgz" "${schema_dependencies[@]}"
+    "$scratch/http-json-contract.tgz" "${consumer_dependencies[@]}"
   if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
     pnpm --dir "$scratch/consumer" add --save-dev --save-exact --ignore-scripts \
       "typescript@$TYPESCRIPT_COMPAT_VERSION"
@@ -55,7 +58,7 @@ else
   version="$(node -p 'require(process.argv[1]).version' "$manifest")"
   config="$scratch/user.npmrc"
   expected_registry="$registry"
-  release_dependencies=("${CONTRACT_ARCHIVE:-$package@$version}" "${schema_dependencies[@]}")
+  release_dependencies=("${CONTRACT_ARCHIVE:-$package@$version}" "${consumer_dependencies[@]}")
   if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
     release_dependencies+=("typescript@$TYPESCRIPT_COMPAT_VERSION")
   fi
@@ -103,6 +106,13 @@ check_installed_types "$package_dir/node_modules/typescript/bin/tsc"
 if [[ -n "${TYPESCRIPT_COMPAT_VERSION:-}" ]]; then
   check_installed_types "$scratch/consumer/node_modules/typescript/bin/tsc"
 fi
+if [[ -n "${TYPESCRIPT_LEGACY_VERSION:-}" ]]; then
+  # Use the compiler's Fetch declarations independently of newer Node and schema validator types.
+  legacy_tsc="$scratch/consumer/node_modules/typescript-legacy/bin/tsc"
+  node "$legacy_tsc" --noEmit --strict --skipLibCheck false --module NodeNext --target ES2022 \
+    --lib ES2022,DOM --typeRoots "$scratch/no-ambient-types" "$scratch/consumer/upgrade-types.ts"
+  printf 'Upgrade fixture passed with TypeScript %s (ES2022, DOM)\n' "$TYPESCRIPT_LEGACY_VERSION"
+fi
 
 cargo build --locked --manifest-path "$example_dir/Cargo.toml" --target-dir "$example_dir/target"
 
@@ -116,7 +126,7 @@ BIND_ADDR=127.0.0.1:0 PREFERENCES_VERSION=v2 "$server" > "$scratch/candidate.url
 candidate_pid=$!
 
 wait_for_server() {
-  local name="$1" pid="$2" i
+  local name="$1" pid="$2" version="$3" i reason
   for ((i = 0; i < 100; i++)); do
     if [[ -s "$scratch/$name.url" ]] || ! kill -0 "$pid" 2>/dev/null; then
       break
@@ -125,19 +135,36 @@ wait_for_server() {
   done
 
   if [[ ! -s "$scratch/$name.url" ]]; then
-    printf 'Rust %s server did not report a listening URL.\n' "$name" >&2
+    printf '%s did not report a listening URL.\n' "$version" >&2
     cat "$scratch/$name.err" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+      if kill -0 "$pid" 2>/dev/null; then
+        reason="The server did not report a listening URL within 10 seconds."
+      else
+        reason="The server exited before reporting a listening URL."
+      fi
+      printf '\n### Rust server startup failed\n\n- **Server** %s\n- **Stage** Start and wait for the local server\n- **Reason** %s\n\nDeployment contract checks were not run. See the step log for startup details.\n\n' \
+        "$version" "$reason" >> "$GITHUB_STEP_SUMMARY"
+    fi
     return 1
   fi
 }
 
-wait_for_server baseline "$baseline_pid"
-wait_for_server candidate "$candidate_pid"
+wait_for_server baseline "$baseline_pid" "Rust v1"
+wait_for_server candidate "$candidate_pid" "Rust v2"
 
 export API_BASE_URL="$(< "$scratch/baseline.url")"
 export CANDIDATE_API_BASE_URL="$(< "$scratch/candidate.url")"
 printf 'Rust v1: %s\nRust v2: %s\n' "$API_BASE_URL" "$CANDIDATE_API_BASE_URL"
+
+deployment_status=0
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  CONTRACT_SUMMARY_FILE="$GITHUB_STEP_SUMMARY" node --test \
+    "$scratch/consumer/deployment-policy-example.ts" || deployment_status=$?
+fi
+
 if ! node --expose-gc --test "$scratch/consumer/"*.test.ts; then
   cat "$scratch/baseline.err" "$scratch/candidate.err" >&2
   exit 1
 fi
+exit "$deployment_status"

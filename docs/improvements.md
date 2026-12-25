@@ -653,10 +653,12 @@ npm에서 받은 `http-json-contract@0.1.7`과 로컬 `0.1.8` tarball에 [이전
 - 기존 ESM 진입점, 런타임 의존성, Node.js 최소 버전과 기본 첫 실패 동작을 유지합니다. [타입 회귀 검사](../examples/rust/consumer/upgrade-types.ts)에서 기존 설정 오류 필드를 모두 매핑합니다. 잘못된 `assertionMode`는 `field: "assertResponse"`로 보고합니다.
 - npm v0.1.7에는 실행 파일이 없습니다. v0.1.8 후보의 [CLI 호환성 검사](../examples/rust/consumer/cli.test.ts)가 명령, 종료 코드와 JSON 구조의 첫 기준입니다. 이 버전은 아직 게시하지 않았습니다.
 
+### Windows에서 CLI 패키지 생성과 감시 종료
+
+[첫 PR 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791329797)에서 Windows의 Node.js 22·24·26은 CLI 첫 줄이 CRLF로 변환돼 `pnpm pack`이 `ERR_PNPM_BIN_CRLF`로 중단됐습니다. [Git 속성](../.gitattributes)으로 실행 파일을 LF로 고정했습니다. `core.autocrlf=true`로 체크아웃한 파일의 첫 줄도 `#!/usr/bin/env node` 뒤에 LF만 남는지 검사합니다.
+
+[후속 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791608559/job/160114035314)에서는 패키지 생성 후 감시 테스트가 끝날 때 Windows가 사용 중인 작업 폴더 삭제를 거부했습니다(`EBUSY`). Node.js가 등록 순서대로 정리 함수를 실행하다 멈춰 감시 프로세스와 테스트 서버가 남았고, Windows 3개 작업이 시간 제한에 걸렸습니다. [감시 테스트](../examples/rust/consumer/cli.test.ts)는 이제 자식 프로세스 종료를 기다리고 서버를 닫은 뒤 폴더를 삭제합니다. 작업 폴더 잠금을 모사한 로컬 검사에서도 종료 순서를 확인했습니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.
-
-### Windows에서 CLI 패키지 생성
-
-[첫 PR 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791329797)에서 Windows의 Node.js 22·24·26은 CLI 첫 줄이 CRLF로 변환돼 `pnpm pack`이 `ERR_PNPM_BIN_CRLF`로 중단됐습니다. [Git 속성](../.gitattributes)으로 실행 파일을 LF로 고정했습니다. `core.autocrlf=true`로 체크아웃한 파일의 첫 줄도 `#!/usr/bin/env node` 뒤에 LF만 남는지 검사합니다.

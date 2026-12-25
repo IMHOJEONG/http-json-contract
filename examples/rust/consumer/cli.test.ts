@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -77,6 +77,18 @@ test("watch recovers after a server restart and rereads edited parser imports", 
     res.writeHead(200, { "content-type": "application/json", connection: "close" });
     res.end('{"completed":false}');
   });
+  // Node runs after hooks in registration order. Windows locks the child's cwd until exit.
+  let child: ChildProcessWithoutNullStreams | undefined;
+  t.after(async () => {
+    try {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        child.kill();
+        await once(child, "exit");
+      }
+    } finally {
+      server.close();
+    }
+  });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -91,14 +103,7 @@ export default [{
 }];`);
   const parser = join(cwd, "parser.mjs");
   writeFileSync(parser, "export const parse = JSON.parse;");
-  const child = spawn(process.execPath, [cli, "watch", "--interval", "150", "--format", "json"], { cwd });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill();
-      await once(child, "exit");
-    }
-    server.close();
-  });
+  child = spawn(process.execPath, [cli, "watch", "--interval", "150", "--format", "json"], { cwd });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   async function status() {
     const line = await lines.next();

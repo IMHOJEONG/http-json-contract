@@ -16,6 +16,51 @@ npm install -D http-json-contract
 
 설치 후 [첫 계약 테스트](#실제-rust-서버와-첫-계약-테스트-실행)에서 `200 OK`와 JSON 파싱이 모두 성공해도 알림 설정이 바뀌는 사례를 재현할 수 있습니다. 이 예제는 v0.1.6과 v0.1.7에서 모두 실행할 수 있습니다. v0.1.7의 [이름 있는 단언](#파싱-결과의-동작-검사-v017)은 검사에 실패한 조건도 알려 줍니다.
 
+### 로컬 감시와 단건 재현 CLI (미게시)
+
+로컬 후보를 빌드한 뒤 프로젝트에서 tarball을 설치합니다. 공개 npm의 v0.1.7에는 이 명령이 없습니다.
+
+```bash
+# 라이브러리 저장소
+pnpm build
+pnpm pack --out ./candidate.tgz
+
+# 검사할 프로젝트
+npm install -D /absolute/path/to/candidate.tgz
+```
+
+프로젝트의 `contract.mjs`에서 시나리오 배열을 기본 내보내기로 제공합니다. 아래 예제는 Rust 예제 서버의 응답에서 두 번째 Todo의 완료 상태를 검사합니다. `API_BASE_URL`에는 실행 중인 테스트 서버 주소를 지정하세요.
+
+```js
+import { createJsonContractClient, expectContract } from "http-json-contract";
+
+const client = createJsonContractClient({ baseUrl: process.env.API_BASE_URL });
+export default [{
+  name: "Todo 완료 상태",
+  client,
+  body: "json",
+  request: { path: "/todos/schema/string-completed", expectedStatus: 200 },
+  report: { pathTemplate: "/todos/schema/:variant", allowedFieldPaths: ["todos[*].completed"] },
+  parse: JSON.parse,
+  assertResponse({ todos }) {
+    expectContract(todos[1]?.completed).at("todos[1].completed").toBeBoolean();
+  },
+}];
+```
+
+```bash
+npx http-json-contract list
+npx http-json-contract run --name "Todo 완료 상태"
+npx http-json-contract watch --interval 1000
+npx http-json-contract run --format json
+```
+
+- `--file`로 다른 ESM 파일을 지정합니다. 설정 파일과 가져온 모듈은 실행되므로 신뢰하는 프로젝트 파일을 사용하고 모듈 최상위에서 별도 요청을 보내지 마세요.
+- `list`는 검사 이름을 보여줍니다. `run`은 선언 순서대로 모든 시나리오를 실행합니다. `--name`은 시나리오 한 건과 정확히 일치해야 합니다. 중복되거나 없는 이름은 요청 전에 거부합니다.
+- `watch`는 GET·HEAD만 허용합니다. 한 회차가 끝난 후 기본 1초(최소 100ms)를 기다리고, 설정과 파서를 새로 불러옵니다. 서버에 연결할 수 없으면 `waiting`, 계약이 깨지면 `failed`, 정상화되면 `passed`를 표시합니다. 결과가 달라질 때만 출력합니다. Ctrl+C로 종료합니다.
+- `--format json`은 단건 실행에서 JSON 하나를, 감시에서는 변경마다 한 줄씩 출력합니다. `version: 1`, `ok`, `summary`, `results`를 읽고 실패 시 `results[].phase`, `failure.code`, `failure.diagnostic` 또는 `failure.assertionFailures`로 원인을 확인합니다. CLI 설정 오류는 `error`로 보고합니다. 종료 코드는 성공 0, 계약 실패 1, 인자·모듈 로딩·이름 오류 2입니다.
+- CLI는 기본적으로 URL과 필드 경로를 숨깁니다. 표시할 경로는 위 예제처럼 정적인 템플릿과 허용 목록으로 한정하세요. 시나리오·단언 이름에는 응답 값이나 비밀을 넣지 마세요.
+
 ### 운영체제와 Node.js 지원 범위
 
 GitHub Actions에서 Linux, macOS, Windows에 대해 Node.js `22.18.0`, [`.node-version`](.node-version)에 고정한 `24.22.1`, `26.8.1`로 패키지 설치본과 실제 Rust 서버 계약을 검사합니다. Node.js 22.18.0은 프로젝트가 선언한 최소 버전입니다. [CI 매트릭스](.github/workflows/rust-http-json-contract.yml) · [Node.js 22.18.0 릴리스 노트](https://nodejs.org/en/blog/release/v22.18.0)
@@ -456,11 +501,63 @@ await runContractScenario({
 });
 ```
 
-한 조건만 검사할 때는 `assertResponse(todos) { assert.equal(todos.length, 2); }`처럼 함수 하나를 전달해도 됩니다. 배열은 비어 있을 수 없고 각 이름은 비어 있지 않고 고유해야 합니다. 순서대로 실행하며 첫 실패·취소·시간 초과에서 멈춥니다. 전체 목록이 시간 제한 하나를 공유합니다. 예를 들어 두 번째 검사가 실패하면 보고서와 Actions 요약에 `체크박스 상태`가 표시됩니다. `assertionName`은 그대로 공개되므로 ID·토큰·응답 값을 이름에 넣지 마세요.
+한 조건만 검사할 때는 `assertResponse(todos) { assert.equal(todos.length, 2); }`처럼 함수 하나를 전달해도 됩니다. 배열은 비어 있을 수 없고 각 이름은 비어 있지 않고 고유해야 합니다. 기본 설정에서는 순서대로 실행하며 첫 실패·취소·시간 초과에서 멈춥니다. 전체 목록이 시간 제한 하나를 공유합니다. 예를 들어 두 번째 검사가 실패하면 보고서와 Actions 요약에 `체크박스 상태`가 표시됩니다. `assertionName`은 그대로 공개되므로 ID·토큰·응답 값을 이름에 넣지 마세요.
 
 계약 실패는 `JsonContractScenarioError`의 `failure` 속성으로 읽을 수 있습니다. 동작 단언이 실패하면 `code: "RESPONSE_ASSERTION_FAILED"`와 `phase: "assertion"`이 표시됩니다. `message`에도 같은 정보가 JSON으로 들어갑니다. 콜백의 메시지·원인·응답 값은 리포트에서 빠지며, 요청 경로에 ID가 있으면 `report.pathTemplate`으로 표시할 경로를 지정할 수 있습니다. [파싱 결과와 리포트 회귀 테스트](examples/rust/consumer/scenario.test.ts)
 
 `assertionTimeoutMs`는 파싱과 응답 헤더 검사가 끝난 뒤 단언을 기다리는 시간입니다. 설정한 시간이 지나면 `TIMEOUT`, `request.signal`로 취소하면 `REQUEST_FAILED`와 `aborted: true`를 반환합니다. 두 경우 모두 보고서에 `phase: "assertion"`과 이미 받은 HTTP 상태가 남습니다. 제한 시간을 생략하면 호출자 신호나 단언 결과를 기다립니다. 라이브러리는 결과 대기를 끝내므로 단언 내부에서 시작한 작업까지 중단하려면 해당 작업에서 호출자 신호를 처리해야 합니다. [단언 취소·시간 초과 회귀 테스트](examples/rust/consumer/scenario.test.ts)
+
+#### v0.1.7에서 v0.1.8 후보로 업그레이드
+
+기존 코드는 기본적으로 첫 실패에서 중단하며, 단언 실패의 최상위 코드는 `RESPONSE_ASSERTION_FAILED`입니다. 여러 실패를 수집하려면 `assertionMode: "all"`을 지정하세요. 모드 설정이 잘못되면 기존 설정 오류의 `field: "assertResponse"`로 분류해 v0.1.7의 필드별 오류 매핑을 유지합니다.
+
+v0.1.7에는 CLI가 없었습니다. 이번 후보에서 [명령과 종료 코드](#로컬-감시와-단건-재현-cli-미게시), JSON 출력의 `version: 1`을 도입했습니다. ESM 라이브러리 진입점과 Node.js 최소 버전은 그대로입니다.
+
+#### 여러 단언과 기대값 진단 (v0.1.8 후보, 미게시)
+
+같은 응답에 문제가 두 가지 있으면 한 번의 실행으로 두 원인을 확인할 수 있습니다. 아래 예제는 Rust 예제 서버의 첫 Todo가 `true`인데 `false`를 기대하고, 두 번째 Todo가 문자열인데 boolean을 기대합니다. 두 검사는 의도적으로 실패합니다.
+
+```ts
+import {
+  createJsonContractClient, expectContract, JsonContractScenarioError, runContractScenario,
+} from "http-json-contract";
+
+const client = createJsonContractClient({ baseUrl: process.env.API_BASE_URL! });
+try {
+  await runContractScenario({
+    name: "Todo 완료 상태",
+    client,
+    request: { path: "/todos/schema/string-completed", expectedStatus: 200 },
+    body: "json",
+    parse: (raw): { todos: { completed?: unknown }[] } => JSON.parse(raw),
+    assertionMode: "all",
+    assertResponse: [
+      { name: "첫 항목 상태", check({ todos }) {
+        expectContract(todos[0]?.completed).at("todos[0].completed").toBeBoolean(false);
+      } },
+      { name: "두 번째 항목 타입", check({ todos }) {
+        expectContract(todos[1]?.completed).at("todos[1].completed").toBeBoolean();
+      } },
+    ],
+  });
+} catch (error) {
+  if (error instanceof JsonContractScenarioError && error.failure.code === "RESPONSE_ASSERTION_FAILED") {
+    console.log(error.failure.assertionFailures);
+  }
+  throw error;
+}
+```
+
+| 검사 | diagnostic.code | path | expected | actual |
+| --- | --- | --- | --- | --- |
+| 첫 항목 상태 | `VALUE_MISMATCH` | `todos[0].completed` | `false` | `true` |
+| 두 번째 항목 타입 | `TYPE_MISMATCH` | `todos[1].completed` | `"boolean"` | `"string"` |
+
+- `assertionMode`의 기본값은 `"first"`입니다. `"all"`에서는 파싱한 객체를 공유하고 각 단언을 차례로 기다립니다. 각 콜백의 첫 예외만 기록하므로 독립적인 검사는 이름을 나누고 데이터를 변경하지 마세요. 한 번이라도 실패하면 시나리오가 실패합니다.
+- `failure.assertionName`과 `failure.diagnostic`은 첫 실패를 가리킵니다. `"all"`의 `failure.assertionFailures`에는 실패한 검사만 선언 순서로 들어갑니다. 일반 예외는 검사 이름만 남깁니다. Flow와 Matrix에서는 실패한 단계나 조합을 한 번만 집계합니다.
+- 취소·시간 초과가 발생하면 다음 검사를 시작하지 않습니다. 전체 목록은 시간 제한 하나를 공유합니다. 이때 최상위 이름은 중단된 검사이며, 먼저 실패한 검사가 있으면 목록에 남습니다. HTTP·파싱·헤더 단계가 실패하면 단언을 실행하지 않습니다.
+- `expectContract(value)`는 `toBeBoolean()`, `toBeNumber()`, `toBeString()`, `toBeArray()`, `toBeObject()`, `toBeNull()`을 제공합니다. 누락된 값과 `undefined`는 `"missing"`, JSON의 null은 `"null"`입니다. 숫자는 유한해야 하고 객체 검사는 배열과 null을 제외합니다. `toBeBoolean(true)`처럼 상태를 지정한 경우에만 boolean 값 차이를 표시합니다.
+- `.at()`은 보고서에 표시할 경로를 지정합니다. 실제 값은 `expectContract()`에 직접 전달합니다. 이름과 경로에는 공개 가능한 정적 문자열만 사용하세요. 동적 키는 시나리오의 `report: { includeFieldPaths: false }`로 숨기거나 `report: { allowedFieldPaths: ["todos[*].completed"] }`로 제한합니다.
 
 #### v0.1.6에서 업그레이드
 

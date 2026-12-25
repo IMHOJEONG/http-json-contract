@@ -1,6 +1,6 @@
 {
   "name": "http-json-contract",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "HTTP JSON contract testing with your existing TypeScript parser. Includes Rust and GitHub Actions examples.",
   "license": "MIT",
   "keywords": [
@@ -24,7 +24,11 @@
     "url": "https://github.com/IMHOJEONG/http-json-contract/issues"
   },
   "type": "module",
+  "bin": {
+    "http-json-contract": "./bin/http-json-contract.mjs"
+  },
   "files": [
+    "bin",
     "dist",
     "README.md"
   ],

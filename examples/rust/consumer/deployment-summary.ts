@@ -1,4 +1,4 @@
-import type { ContractReport, JsonContractScenarioFailure } from "http-json-contract";
+import type { ContractAssertionFailure, ContractReport, JsonContractScenarioFailure } from "http-json-contract";
 
 const reasons = {
   CHECK_RETURNED_FALSE: "Contract check returned false",
@@ -25,6 +25,16 @@ function tableCell(value: string) {
   );
 }
 
+function describeAssertion({ assertionName, diagnostic }: ContractAssertionFailure) {
+  const fields = [];
+  if (assertionName) fields.push(tableCell(assertionName));
+  if (diagnostic) {
+    if (diagnostic.path) fields.push(tableCell(diagnostic.path));
+    fields.push(`expected ${diagnostic.expected}, received ${diagnostic.actual}`);
+  }
+  return fields.join(" · ") || "Unnamed check";
+}
+
 function describeFailure(failure: JsonContractScenarioFailure) {
   let reason = reasons[failure.code];
   if (failure.code === "PARSER_ERROR" && failure.phase === "json") {
@@ -35,7 +45,13 @@ function describeFailure(failure: JsonContractScenarioFailure) {
   if ("phase" in failure && failure.phase === "assertion") {
     if (failure.code === "TIMEOUT") reason = "Consumer response assertion timed out";
     if (failure.code === "REQUEST_FAILED") reason = "Consumer response assertion was cancelled";
-    if (failure.assertionName) reason += " · " + tableCell(failure.assertionName);
+    if (failure.code !== "RESPONSE_ASSERTION_FAILED" || !failure.assertionFailures) {
+      if (failure.assertionName || failure.diagnostic) reason += " · " + describeAssertion(failure);
+    }
+    if (failure.assertionFailures) {
+      if (failure.code !== "RESPONSE_ASSERTION_FAILED") reason += " · Earlier failures";
+      reason += " · " + failure.assertionFailures.map(describeAssertion).join("<br>");
+    }
   }
   if (failure.code === "UNEXPECTED_STATUS") {
     reason += ` (expected HTTP ${failure.expectedStatus}, received ${failure.status ?? "none"})`;

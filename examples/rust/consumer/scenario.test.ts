@@ -34,6 +34,8 @@ const invalidScenarios = [
   { name: "a non-function response assertion", field: "assertResponse", assertResponse: true },
   { name: "a response assertion in empty mode", field: "assertResponse", body: "empty", parse: undefined, assertResponse() {} },
   { name: "an assertion timeout without an assertion", field: "assertionTimeoutMs", assertionTimeoutMs: 100 },
+  { name: "an assertion mode without an assertion", field: "assertResponse", assertionMode: "all" },
+  { name: "an unknown assertion mode", field: "assertResponse", assertionMode: "any", assertResponse() {} },
   { name: "a zero assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 0, assertResponse() {} },
   { name: "a fractional assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 1.5, assertResponse() {} },
   { name: "an assertion timeout above the timer range", field: "assertionTimeoutMs", assertionTimeoutMs: 2_147_483_648, assertResponse() {} },

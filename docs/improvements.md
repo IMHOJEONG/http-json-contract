@@ -656,3 +656,7 @@ npm에서 받은 `http-json-contract@0.1.7`과 로컬 `0.1.8` tarball에 [이전
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.
+
+### Windows에서 CLI 패키지 생성
+
+[첫 PR 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791329797)에서 Windows의 Node.js 22·24·26은 CLI 첫 줄이 CRLF로 변환돼 `pnpm pack`이 `ERR_PNPM_BIN_CRLF`로 중단됐습니다. [Git 속성](../.gitattributes)으로 실행 파일을 LF로 고정했습니다. `core.autocrlf=true`로 체크아웃한 파일의 첫 줄도 `#!/usr/bin/env node` 뒤에 LF만 남는지 검사합니다.

@@ -1,0 +1,2 @@
+# The CLI shebang must remain executable when packed from Windows.
+/bin/http-json-contract.mjs text eol=lf

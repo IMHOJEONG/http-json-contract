@@ -1,7 +1,14 @@
 import {
-  formatContractFailure, runContractScenario,
-  type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
+  expectContract, formatContractFailure, runContractScenario, runContractScenarioWithOptions, JsonContractScenarioError, type JsonContractScenarioFailure,
+  type JsonContractScenario, type ContractConfigurationError, type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
 } from "http-json-contract";
+
+// v0.1.7 consumers can exhaustively map configuration errors without adding a key.
+export const knownConfigurationFields = {
+  request: true, expectedStatus: true, body: true, parse: true, assertResponse: true,
+  assertionTimeoutMs: true, expectedResponseHeaders: true, client: true, steps: true,
+  servers: true, consumers: true, check: true, results: true, required: true,
+} satisfies Record<ContractConfigurationError["field"], true>;
 
 const previousErrorMessages = {
   INVALID_REQUEST: "Invalid request",
@@ -34,17 +41,43 @@ export function legacyStatus(error: unknown, pair: RequiredContractPairFailure) 
 
 // A compiler that cannot resolve the assertion input can silently turn it into any.
 export function assertParserInference(client: JsonContractRequestClient) {
-  return runContractScenario({
+  return runContractScenarioWithOptions({
     name: "Todo state", client, body: "json",
     request: { path: "/todos", expectedStatus: 200 },
     parse: async (raw): Promise<{ completed: boolean }> => JSON.parse(raw),
     assertResponse: [{
       name: "Checkbox",
       check(todo) {
-        if (todo.completed !== false) throw new Error("Expected an open Todo");
+        expectContract(todo.completed).at("completed").toBeBoolean(false);
         // @ts-expect-error The parser only exposes completed.
         type RenamedField = typeof todo.is_completed;
       },
     }],
-  });
+  }, { assertionMode: "all" });
+}
+
+// Adding an optional property would also break exhaustive key maps in v0.1.7 clients.
+export const previousScenarioKeys = {
+  name: true, client: true, request: true, body: true, parse: true, assertResponse: true,
+  assertionTimeoutMs: true, expectedResponseHeaders: true, report: true,
+} satisfies Record<keyof JsonContractScenario, true>;
+
+export function legacyRunner(scenario: JsonContractScenario, expected?: boolean) {
+  const extended = { ...scenario, assertionMode: "soft" as const };
+  void runContractScenario(extended);
+  void [scenario].map(runContractScenario);
+  // @ts-expect-error Type-only checks take no argument, value checks require a boolean.
+  expectContract(true).toBeBoolean(expected);
+}
+
+// The published assertion branch is also used as a key set and with application metadata.
+type PreviousAssertion = Extract<JsonContractScenarioFailure, { phase: "assertion" }>;
+export const previousFailureKeys = {
+  testName: true, method: true, path: true, status: true, expectedStatus: true,
+  code: true, phase: true, assertionName: true,
+} satisfies Record<keyof PreviousAssertion, true>;
+
+export function restoreLegacyFailure(failure: PreviousAssertion) {
+  const extended = { ...failure, assertionFailures: 1, diagnostic: "checkbox" };
+  return new JsonContractScenarioError(extended);
 }

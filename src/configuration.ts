@@ -1,3 +1,4 @@
+import { register } from "./identity.js";
 type ContractConfigurationScope = "scenario" | "flow" | "matrix";
 
 type ContractConfigurationField =
@@ -14,5 +15,6 @@ export class ContractConfigurationError extends TypeError {
     message: string,
   ) {
     super(message);
+    register(this, "configuration");
   }
 }

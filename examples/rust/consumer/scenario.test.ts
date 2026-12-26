@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ContractConfigurationError, createContractReport, createJsonContractClient, JsonContractScenarioError, runContractScenario,
+  ContractConfigurationError, createContractReport, createJsonContractClient, JsonContractScenarioError, runContractScenario, runContractScenarioWithOptions,
   type JsonContractScenario,
 } from "http-json-contract";
 import { parsePreferences } from "./preferences.ts";
@@ -34,6 +34,8 @@ const invalidScenarios = [
   { name: "a non-function response assertion", field: "assertResponse", assertResponse: true },
   { name: "a response assertion in empty mode", field: "assertResponse", body: "empty", parse: undefined, assertResponse() {} },
   { name: "an assertion timeout without an assertion", field: "assertionTimeoutMs", assertionTimeoutMs: 100 },
+  { name: "an assertion mode without an assertion", field: "assertResponse", assertionMode: "all" },
+  { name: "an unknown assertion mode", field: "assertResponse", assertionMode: "any", assertResponse() {} },
   { name: "a zero assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 0, assertResponse() {} },
   { name: "a fractional assertion timeout", field: "assertionTimeoutMs", assertionTimeoutMs: 1.5, assertResponse() {} },
   { name: "an assertion timeout above the timer range", field: "assertionTimeoutMs", assertionTimeoutMs: 2_147_483_648, assertResponse() {} },
@@ -47,11 +49,11 @@ const invalidScenarios = [
   { name: "an empty-body scenario on a client without that method", field: "client", body: "empty", parse: undefined, client: { request: client.request } },
 ];
 
-for (const { name, field, ...overrides } of invalidScenarios) {
+for (const { name, field, assertionMode, ...overrides } of invalidScenarios) {
   test(`rejects a JavaScript scenario with ${name} before performing I/O`, async (context) => {
     const fetch = context.mock.method(globalThis, "fetch");
     const scenario = { ...validScenario, ...overrides } as unknown as JsonContractScenario;
-    await assert.rejects(runContractScenario(scenario), (error) => {
+    await assert.rejects(runContractScenarioWithOptions(scenario, { assertionMode: assertionMode as "all" }), (error) => {
       assert.ok(error instanceof TypeError);
       assert.ok(error instanceof ContractConfigurationError);
       assert.equal(error.name, "TypeError");

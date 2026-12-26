@@ -1,3 +1,4 @@
+import { register } from "./identity.js";
 import { ContractConfigurationError } from "./configuration.js";
 
 interface MatrixEntry<T> {
@@ -26,6 +27,7 @@ export type ContractMatrixResult = ContractMatrixStatus & ContractMatrixPair;
 export class ContractCheckFailed extends Error {
   constructor(readonly scope: "flow" | "matrix") {
     super("Contract check returned false");
+    register(this, "check");
   }
 }
 

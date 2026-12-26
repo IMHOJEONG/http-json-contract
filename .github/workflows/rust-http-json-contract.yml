@@ -56,3 +56,7 @@ jobs:
           TYPESCRIPT_COMPAT_VERSION: '7.0.2'
           TYPESCRIPT_LEGACY_VERSION: ${{ matrix.os == 'ubuntu-latest' && matrix.node.version-file && '5.3.3' || '' }}
         run: pnpm test:example
+
+      - name: Verify demo modules and contract reruns in Chrome
+        if: matrix.os == 'ubuntu-latest' && matrix.node.version-file
+        run: pnpm test:demo

@@ -624,6 +624,95 @@ macOS arm64, Node.js 24.22.1, Rust 1.96.0에서 두 tarball을 별도 소비자�
 
 [첫 npm 검증 잡](https://github.com/IMHOJEONG/http-json-contract/actions/runs/49720173991/job/153161582973)은 공개 전에 120초간 E404를 받아 설치 전에 종료했습니다. 게시 요청이 접수된 뒤 시작한 로컬 자동 검사도 같은 제한에 도달했습니다. 재게시 없이 조회 대기만 연장한 후 macOS Node.js 24.22.1의 새 소비자 프로젝트에서 공개 npm 버전을 설치해 검증했습니다.
 
+## v0.1.8 후보의 응답 단언 검증
+
+2026-12-25에 로컬 브랜치에서 두 개선을 순서대로 적용했습니다. 초기 로컬 검증에는 버전 변경 전의 `0.1.7` 매니페스트를 사용했습니다. PR 후보의 패키지 버전은 `0.1.8`입니다. 아래 결과는 로컬 소스로 만든 tarball에 해당합니다. [사용 예제](../README.md#여러-단언과-기대값-진단-v018) · [회귀 테스트](../examples/rust/consumer/assertions.test.ts)
+
+| 개선 | 확인한 동작 |
+| --- | --- |
+| 다중 실패 수집 | 기본 모드와 `"first"`는 첫 실패에서 중단합니다. `"all"`은 응답을 한 번 파싱하고 동기·비동기 단언을 순서대로 실행합니다. 취소·시간 초과 시 완료된 실패와 중단된 검사 이름을 구분하고, 늦게 끝난 작업이 다음 검사를 시작하지 않습니다. 이 단계에서 테스트 166개가 통과했습니다. |
+| 기대값과 실제값 | `expectContract`로 문자열·null·누락과 boolean 값 차이를 구분합니다. `failure.diagnostic`과 `failure.assertionFailures`에서 경로 숨김 및 허용 목록을 확인했습니다. 외부 예외의 메시지, 임의의 진단 값과 응답 원문은 출력하지 않습니다. |
+| Flow·Matrix·Actions 요약 | 한 조합의 여러 실패가 모두 표시되고 다음 요청 단계는 생략됩니다. 실패 조합은 1건으로 집계됩니다. [요약 포맷터](../examples/rust/consumer/deployment-summary.ts)를 로컬 테스트에서 검증했습니다. |
+
+macOS arm64의 Node.js 24.22.1, Rust 1.96.0에서 최종 설치본의 TypeScript 6.0.3·7.0.2 타입 검사와 5.3.3 업그레이드 예제 검사가 통과했습니다. CLI 추가 전 두 Rust 서버를 띄운 전체 테스트 **174개가 통과**했고 실패·취소·생략은 0개입니다. 별도 프로젝트에 설치해 README 예제를 실행했을 때 `VALUE_MISMATCH`와 `TYPE_MISMATCH`가 함께 출력되고 예상대로 종료 코드 1이 반환됐습니다. 헤드리스 Chrome에서도 기존 데모의 필드 추가·이름 변경 판정과 새 모듈의 두 진단을 확인했습니다.
+
+원격 OS·Node.js 조합 검사, 실제 GitHub Actions 요약 표시, 두 레지스트리 게시본 검증은 이번 로컬 작업에 포함하지 않았습니다.
+
+### Todo 소비자와 CLI 추가 검증
+
+- 기존 Ky 파서에서 두 Rust 서버의 `GET /todos`를 비교했습니다. 별도 소비자에 설치한 로컬 후보는 TypeScript 5.9.3·7.0.2에서 통과했습니다. 필드 추가는 통과했고, `completed` 이름 변경은 두 항목 모두 `TYPE_MISMATCH`와 `actual: "missing"`으로 검출했습니다. 웹 앱의 공개 npm 의존성은 v0.1.7을 유지했습니다.
+- 소비자 앱의 개발 모드와 프로덕션 빌드에서 정상 목록은 5개 검사 모두 통과했고 필드 이름 변경은 5개 모두 실패했습니다. 대표 검사 하나를 재실행해 같은 누락을 확인했습니다. 공개 v0.1.7을 사용한 프로덕션 빌드에서는 Chrome 클릭으로 미완료 → 완료 → 미완료를 전환하면서 전송한 데이터, POST 결과, 새 GET 응답과 새로고침 후 화면이 일치했습니다. 이 검증은 별도 테스트 DB와 로컬 Rust 서버를 사용했습니다.
+- [CLI 회귀 검사](../examples/rust/consumer/cli.test.ts)에서 목록 조회, 전체 실행, 이름 한 건 선택, 중복·미등록 이름 거부와 JSON 출력을 확인했습니다. 출력에 응답 문자열, 쿼리와 모듈의 디버그 메시지가 섞이지 않았습니다. 쓰기 요청을 포함하는 감시는 실행 전에 거부했습니다.
+- 감시 중 로컬 서버를 내렸다가 같은 포트에 다시 띄우자 `passed → waiting → passed` 순서로 바뀌었습니다. 가져온 파서의 문법 오류, 잘못된 반환값, 정상 복구도 프로세스를 다시 시작하지 않고 감지했습니다.
+- npm과 GitHub Packages용 tarball을 각각 독립 설치했습니다. macOS arm64의 Node.js 24.22.1에서 두 설치본 모두 TypeScript 6.0.3·7.0.2, 5.3.3 업그레이드 예제와 실제 Rust 서버를 포함한 테스트 **177개씩 통과**했습니다. 두 설치본에서 Node.js 22.18.0·24.22.1·26.8.1로 CLI 회귀 테스트 3개씩과 [README CLI 예제](../README.md#로컬-감시와-단건-재현-cli-v018)를 실행해 동일한 타입 오류와 종료 코드 1을 확인했습니다.
+
+### v0.1.8 이전 소비자 호환성
+
+npm에서 받은 `http-json-contract@0.1.7`과 로컬 `0.1.8` tarball에 [이전 소비자 코드](https://github.com/IMHOJEONG/http-json-contract/tree/e81646aa49f4c3db7ba280d5445c7816fba24d47/examples/rust/consumer)를 그대로 연결했습니다. Node.js 24.22.1에서 각각 TypeScript 6.0.3·7.0.2와 5.3.3 업그레이드 예제가 통과했고, Rust 서버 테스트 158개씩 통과했습니다. 최신 후보용 소비자로는 177개가 통과했습니다.
+
+- 기존 ESM 진입점, 런타임 의존성, Node.js 최소 버전과 기본 첫 실패 동작을 유지합니다. [타입 회귀 검사](../examples/rust/consumer/upgrade-types.ts)에서 기존 설정 오류 필드를 모두 매핑합니다. 잘못된 `assertionMode`는 `field: "assertResponse"`로 보고합니다.
+- npm v0.1.7에는 실행 파일이 없습니다. v0.1.8 후보의 [CLI 호환성 검사](../examples/rust/consumer/cli.test.ts)가 명령, 종료 코드와 JSON 구조의 첫 기준입니다. 이 버전은 아직 게시하지 않았습니다.
+
+### Windows에서 CLI 패키지 생성과 감시 종료
+
+[첫 PR 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791329797)에서 Windows의 Node.js 22·24·26은 CLI 첫 줄이 CRLF로 변환돼 `pnpm pack`이 `ERR_PNPM_BIN_CRLF`로 중단됐습니다. [Git 속성](../.gitattributes)으로 실행 파일을 LF로 고정했습니다. `core.autocrlf=true`로 체크아웃한 파일의 첫 줄도 `#!/usr/bin/env node` 뒤에 LF만 남는지 검사합니다.
+
+[후속 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51791608559/job/160114035314)에서는 패키지 생성 후 감시 테스트가 끝날 때 Windows가 사용 중인 작업 폴더 삭제를 거부했습니다(`EBUSY`). Node.js가 등록 순서대로 정리 함수를 실행하다 멈춰 감시 프로세스와 테스트 서버가 남았고, Windows 3개 작업이 시간 제한에 걸렸습니다. [감시 테스트](../examples/rust/consumer/cli.test.ts)는 이제 자식 프로세스 종료를 기다리고 서버를 닫은 뒤 폴더를 삭제합니다. 작업 폴더 잠금을 모사한 로컬 검사에서도 종료 순서를 확인했습니다.
+
+### v0.1.8 게시 전 호환성 보강 · 2026-12-26
+
+| 우선순위 | 발견한 문제와 변경 | 회귀 검사 결과 |
+| --- | --- | --- |
+| P0 | 감시 중 앞선 단언이 다음 요청을 GET에서 POST로 변경할 수 있었습니다. 회차 시작 시 검증한 메서드와 요청을 고정합니다. | [실제 수신 메서드 검사](../examples/rust/consumer/cli.test.ts)에서 GET·HEAD만 수신했습니다. 처음부터 쓰기 요청이 있으면 종료 코드 2입니다. |
+| P0 | 중복 인자에서 마지막 값만 적용하거나 동적 이름이 바뀌어 실행 0건도 성공했습니다. 단일 옵션 중복을 거부하고 이름을 한 번만 읽습니다. | 중복 `--name`·`--file`·`--format`·`--interval`은 요청 전에 거부했습니다. 단건 선택은 1건만 실행하고 빈 목록은 실패했습니다. |
+| P1 | 초기 후보의 시나리오 속성이 사용자의 메타데이터와 충돌했습니다. 초기에는 단언 모드를 두 번째 인자로 옮겼고, 최종 점검에서 별도 함수로 분리했습니다. | [기존 키 매핑, 콜백과 타입 추론](../examples/rust/consumer/upgrade-types.ts)을 확인했습니다. `soft`와 `all`이 기존 객체의 자체 속성이어도 기본 동작은 첫 실패에서 멈춥니다. |
+| P1 | 설치 경로가 다른 경우 오류 분류와 기대값 진단이 사라졌습니다. 같은 실행 환경의 후보끼리 약한 참조로 오류를 식별합니다. | [중복 설치 회귀](../examples/rust/consumer/duplicate-install.test.ts)에서 기존 v0.1.7 클라이언트의 상태 불일치와 후보 간 진단을 보존했습니다. 외부 예외 메시지와 동적 경로는 복사하지 않습니다. |
+| P1 | 기대값이 누락되면 타입만 확인했고, 동기 단언이 제한을 넘겨도 다음 단언을 실행했습니다. | [단언 검사](../examples/rust/consumer/assertions.test.ts)에서 명시적 undefined를 거부하고 동기 콜백이 끝난 직후 TIMEOUT과 이전 실패를 기록했습니다. 실행 중인 동기 코드를 강제로 중단하지는 않습니다. |
+| P1 | 미완료 Promise가 CLI 설정 로딩 오류로 분류됐습니다. | CLI 단언에는 기본 5초를 적용합니다. 모듈 로딩 실패는 CONFIG_LOAD_FAILED(2), 처리할 이벤트가 없는데 실행이 미완료면 EXECUTION_INCOMPLETE(1), 단언 대기 초과는 TIMEOUT(1)으로 구분했습니다. 라이브러리 직접 호출은 기존 기본값을 유지합니다. |
+| P2 | 격리된 계약 소비자 외에 웹 앱도 후보를 사용하도록 소비자 프로젝트의 임시 설치 경로를 확장했습니다. | PostgreSQL 17·Rust·프로덕션 웹 앱에서 정상 계약 5건과 Chrome 16건이 통과했습니다. 필드 추가는 통과하고 이름 변경은 5건 모두 검출했으며 한 건만 재실행했습니다. |
+
+**로컬 검증** — macOS ARM64에서 npm과 GitHub Packages용 미게시 tarball을 각각 독립 설치했습니다. 각 설치본에서 TypeScript 6.0.3·7.0.2 타입 검사, 5.3.3 업그레이드 예제와 실제 Rust 서버 테스트 186개가 통과했습니다. 변경 전 소비자의 158개도 후보에서 그대로 통과했습니다. 두 배포 형식을 함께 설치해 두 실행 파일과 npm의 로컬 명령 연결에서 동일한 진단을 확인했습니다. Node 22.18.0·24.22.1·26.8.1에서 게시 전 발견한 29가지 조건을 다시 비교했습니다. [PR의 워크플로 실행 내역](https://github.com/IMHOJEONG/http-json-contract/pull/10/checks)
+
+## v0.1.8 후보 최종 호환성 점검
+
+이전 후보의 186개에 회귀 검사 7개를 추가했습니다. [기존 사용법과 여러 단언 예제](../README.md#여러-단언과-기대값-진단-v018) · [PR #10](https://github.com/IMHOJEONG/http-json-contract/pull/10)
+
+| 순서 | 변경 | 확인한 결과 |
+| --- | --- | --- |
+| P0 | [기존 실패 객체 복원](../examples/rust/consumer/assertions.test.ts) | `assertionFailures`에 숫자·null 항목·객체 이름·접근자가 있어도 원래 오류와 단계를 유지합니다. 임의 객체를 보고서에 넣지 않습니다. 기존 실패 타입의 키를 유지하고 새 진단은 `getAssertionDetails(failure)`로 읽습니다. |
+| P0 | [CLI 전체·단건 판정](../examples/rust/consumer/cli.test.ts) | 첫 요청 전에 단언 목록, 기대 헤더, 보고 경로 목록을 복사합니다. 앞선 검사가 공유 설정을 변경해도 필수 헤더 누락과 단언 실패를 모두 검출하고 개별 실행과 결과가 같습니다. 콜백이 참조하는 외부 변수는 호출자가 관리합니다. |
+| P0 | [Rust 데모와 실제 Chrome](../scripts/browser-demo.test.mjs) | 수정 전 서버에서 `identity.js` 404로 실패했습니다. [경로 복구](../examples/rust/src/browser.rs) 후 로컬 Chrome에서 3회 연속 모듈 13개가 로딩됐습니다. 자동 실행과 재실행에서 필드 추가 통과·이름 변경 검출, 서버 선배포 허용·롤백 차단, 오류 예제 6건을 확인했습니다. |
+| P1 | [비동기 단언](../bin/execute.mjs) | 반환한 거절은 단언 실패, 즉시 발생한 미처리 거절과 `forEach(async ...)` 사례는 `UNHANDLED_REJECTION`, 실행 도중 워커 종료는 `EXECUTION_INCOMPLETE`로 모두 종료 코드 1입니다. 더 늦게 실패하는 작업까지 관찰하려면 콜백에서 반드시 기다리거나 Promise를 반환하세요. |
+| P1 | [설치본 혼용](../examples/rust/consumer/duplicate-install.test.ts) | 새 포매터에 v0.1.7 HTTP 오류를 직접 전달해도 `UNEXPECTED_STATUS`와 500을 유지했습니다. 외부 경로는 숨깁니다. 구버전 포매터가 새 객체를 해석하는 역방향은 보장하지 않습니다. |
+| P1 | [v0.1.7 타입 및 콜백](../examples/rust/consumer/upgrade-types.ts) | 기존 내보내기를 유지했습니다. `runContractScenario`는 실행기의 추가 인자를 무시하고 첫 실패에서 멈춥니다. 여러 실패 수집은 `runContractScenarioWithOptions(scenario, { assertionMode: "all" })`에서만 명시적으로 선택합니다. |
+
+### 미게시 설치본 검증
+
+macOS ARM64에서 각각 별도 프로젝트에 설치했습니다. TypeScript 5.3.3은 업그레이드 예제, 6.0.3과 7.0.2는 설치본의 소비자 타입 검사입니다. 실제 Rust 서버 두 개를 사용했습니다.
+
+| 로컬 설치 대상 | TypeScript 5.3.3 · 6.0.3 · 7.0.2 | 테스트 | 실패 · 취소 · 건너뜀 |
+| --- | --- | --- | --- |
+| npm용 `http-json-contract@0.1.8` | 모두 통과 | 193/193 | 0 · 0 · 0 |
+| GitHub Packages용 `@imhojeong/http-json-contract@0.1.8` | 모두 통과 | 193/193 | 0 · 0 · 0 |
+| npm용 후보와 수정하지 않은 v0.1.7 소비자 | 모두 통과 | 158/158 | 0 · 0 · 0 |
+
+두 tarball을 함께 설치해 양쪽 CLI와 로컬 실행 링크에서 같은 오류 코드와 진단을 확인했습니다. Node 22.18.0·24.22.1·26.8.1에서 원래의 공유 설정·비동기 실패 재현 사례를 다시 실행했고 모두 종료 코드 1로 검출했습니다.
+
+### v0.1.8 최종 코드 CI
+
+[검증 커밋 f1a3471](https://github.com/IMHOJEONG/http-json-contract/commit/f1a3471d69f3821434bfc7058b09881348836f00)의 [GitHub Actions](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681)에서 9개 조합이 모두 통과했습니다. 각 작업 로그에서 TypeScript 6.0.3·7.0.2 설치본 검사, 실제 Rust 서버 v1·v2 기동, 테스트 193개 통과와 실패·취소·건너뜀 0건을 확인했습니다.
+
+| GitHub 실행기 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Linux | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979495) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979410) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979055) |
+| Windows | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979398) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979417) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979317) |
+| macOS | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160462112237) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979517) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979313) |
+
+- macOS Node 22는 [첫 배정](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979293)에서 GitHub 호스팅 실행기 부족으로 테스트 시작 전에 취소됐습니다. 같은 커밋에서 이 조합만 재실행해 통과했습니다.
+- Linux Node 24에서 TypeScript 5.3.3 업그레이드 예제, 로컬 레지스트리 재시도 7건과 Chrome 데모도 통과했습니다. Chrome은 모듈 13개를 읽고 두 계약을 재실행했습니다.
+- 별도 로컬 macOS ARM64에서도 세 Node 버전마다 TypeScript 5.3.3·6.0.3·7.0.2 검사와 193개 테스트가 통과했습니다. 두 패키지의 매니페스트를 제외한 파일 16개가 동일했습니다.
+- 실제 소비자 프로젝트의 GitHub Actions에서 npm v0.1.7과 위 커밋의 후보를 각각 테스트 프로젝트와 임시 웹 앱에 설치했습니다. 두 실행 모두 타입 검사, 정상 계약 5건, 필드 추가 허용, 이름 변경 5건 검출, 단건 재현과 Chrome 16건이 통과했습니다. 후보는 기존 Ky 파서에서 두 항목의 누락 진단을 함께 확인했습니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

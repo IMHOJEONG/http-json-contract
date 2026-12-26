@@ -698,6 +698,21 @@ macOS ARM64에서 각각 별도 프로젝트에 설치했습니다. TypeScript 5
 
 두 tarball을 함께 설치해 양쪽 CLI와 로컬 실행 링크에서 같은 오류 코드와 진단을 확인했습니다. Node 22.18.0·24.22.1·26.8.1에서 원래의 공유 설정·비동기 실패 재현 사례를 다시 실행했고 모두 종료 코드 1로 검출했습니다.
 
+### v0.1.8 최종 코드 CI
+
+[검증 커밋 f1a3471](https://github.com/IMHOJEONG/http-json-contract/commit/f1a3471d69f3821434bfc7058b09881348836f00)의 [GitHub Actions](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681)에서 9개 조합이 모두 통과했습니다. 각 작업 로그에서 TypeScript 6.0.3·7.0.2 설치본 검사, 실제 Rust 서버 v1·v2 기동, 테스트 193개 통과와 실패·취소·건너뜀 0건을 확인했습니다.
+
+| GitHub 실행기 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Linux | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979495) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979410) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979055) |
+| Windows | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979398) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979417) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979317) |
+| macOS | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160462112237) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979517) | [통과](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979313) |
+
+- macOS Node 22는 [첫 배정](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51898748681/job/160456979293)에서 GitHub 호스팅 실행기 부족으로 테스트 시작 전에 취소됐습니다. 같은 커밋에서 이 조합만 재실행해 통과했습니다.
+- Linux Node 24에서 TypeScript 5.3.3 업그레이드 예제, 로컬 레지스트리 재시도 7건과 Chrome 데모도 통과했습니다. Chrome은 모듈 13개를 읽고 두 계약을 재실행했습니다.
+- 별도 로컬 macOS ARM64에서도 세 Node 버전마다 TypeScript 5.3.3·6.0.3·7.0.2 검사와 193개 테스트가 통과했습니다. 두 패키지의 매니페스트를 제외한 파일 16개가 동일했습니다.
+- 실제 소비자 프로젝트의 GitHub Actions에서 npm v0.1.7과 위 커밋의 후보를 각각 테스트 프로젝트와 임시 웹 앱에 설치했습니다. 두 실행 모두 타입 검사, 정상 계약 5건, 필드 추가 허용, 이름 변경 5건 검출, 단건 재현과 Chrome 16건이 통과했습니다. 후보는 기존 Ky 파서에서 두 항목의 누락 진단을 함께 확인했습니다.
+
 ## 갱신 방법
 
 개선 PR에서 구현과 회귀 테스트를 확인하면 해당 항목을 다음 작업에서 대상 버전으로 옮기고 테스트나 CI 링크를 붙입니다. 릴리스 게시를 확인한 뒤 게시된 버전과 npm 링크를 갱신합니다. 새 후보에는 실제로 놓치는 계약과 완료 기준을 한 줄씩 기록합니다.

@@ -159,10 +159,9 @@ type ResponseScenarioFailure = {
   readonly status: number;
 } & (
   | (ContractResponseHeaderFailure & { readonly headerFailures?: readonly ContractResponseHeaderFailure[] })
-  | (ContractAssertionFailure & {
+  | ({
     readonly phase: "assertion";
-    /** In all mode, completed failures in declaration order, even when interrupted. */
-    readonly assertionFailures?: readonly ContractAssertionFailure[];
+    readonly assertionName?: string;
   } & (
     | { readonly code: "RESPONSE_ASSERTION_FAILED" | "TIMEOUT" }
     | { readonly code: "REQUEST_FAILED"; readonly aborted: true }
@@ -204,18 +203,54 @@ function reportPath(path: string, pathTemplate?: string): string {
   return (pathTemplate ?? path).split(/[?#]/, 1)[0] ?? "";
 }
 
-function summarizeAssertion(
-  { assertionName, diagnostic }: ContractAssertionFailure,
-  options: JsonContractFailureOptions = {},
-): ContractAssertionFailure {
-  const label = assertionName === undefined ? {} : { assertionName };
-  if (!diagnostic) return label;
-  let path = options.includeFieldPaths === false || typeof diagnostic.path !== "string" ? undefined : diagnostic.path;
+export interface ContractAssertionDetails extends ContractAssertionFailure {
+  readonly assertionFailures?: readonly ContractAssertionFailure[];
+}
+
+// Extensions may be unrelated metadata from a 0.1.7 caller. Never invoke getters
+// or carry arbitrary values into the serialized report.
+function ownValue(input: unknown, key: string): unknown {
+  if (input === null || typeof input !== "object") return undefined;
+  return Object.getOwnPropertyDescriptor(input, key)?.value;
+}
+
+function summarizeAssertion(input: unknown, options: JsonContractFailureOptions = {}): ContractAssertionFailure {
+  const name = ownValue(input, "assertionName");
+  const label = typeof name === "string" ? { assertionName: name } : {};
+  const diagnostic = ownValue(input, "diagnostic");
+  const originalPath = ownValue(diagnostic, "path");
+  let path = options.includeFieldPaths === false || typeof originalPath !== "string" ? undefined : originalPath;
   if (path !== undefined && options.allowedFieldPaths) {
     path = selectFieldPaths([path], options.allowedFieldPaths, true)[0];
   }
-  const safe = summarizeDiagnostic(diagnostic, path);
+  const safe = summarizeDiagnostic({
+    code: ownValue(diagnostic, "code"),
+    expected: ownValue(diagnostic, "expected"),
+    actual: ownValue(diagnostic, "actual"),
+  }, path);
   return safe ? { ...label, diagnostic: safe } : label;
+}
+
+/** Read optional diagnostics without changing the keys of JsonContractScenarioFailure. */
+export function getAssertionDetails(
+  failure: JsonContractScenarioFailure, options: JsonContractFailureOptions = {},
+): ContractAssertionDetails {
+  if (!("phase" in failure) || failure.phase !== "assertion") return {};
+  const primary = summarizeAssertion(failure, options);
+  const raw = ownValue(failure, "assertionFailures");
+  if (!Array.isArray(raw)) return primary;
+  const assertionFailures: ContractAssertionFailure[] = [];
+  for (const key of Object.keys(raw)) {
+    if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= raw.length) continue;
+    const item = ownValue(raw, key);
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const entry = summarizeAssertion(item, options);
+    // An unnamed check throwing an ordinary exception is represented by {}.
+    if (entry.assertionName !== undefined || entry.diagnostic || !Object.keys(item).length) {
+      assertionFailures.push(entry);
+    }
+  }
+  return assertionFailures.length ? { ...primary, assertionFailures } : primary;
 }
 
 /** Return selected fields for reports without copying error messages or causes. */
@@ -224,7 +259,11 @@ export function formatContractFailure(
   error: unknown,
   { pathTemplate, includeFieldPaths = true, allowedFieldPaths }: JsonContractFailureOptions = {},
 ): JsonContractFailure {
-  if (!matches(error, JsonContractError, "http")) return { testName, code: "UNKNOWN_ERROR" };
+  if (!matches(error, JsonContractError, "http")) {
+    const legacy = legacyRequestFailure(error);
+    if (!legacy) return { testName, code: "UNKNOWN_ERROR" };
+    return formatContractFailure(testName, legacy, { pathTemplate, includeFieldPaths, allowedFieldPaths });
+  }
   const paths = includeFieldPaths && matches(error.cause, SchemaValidationError, "schema")
     ? error.cause.paths
     : undefined;
@@ -303,22 +342,26 @@ function prepareExpectedResponseHeaders(input: Readonly<Record<string, string>>)
   return headers;
 }
 
-// v0.1.7 has no shared identity table. Only recover validated status metadata
-// in a request context. Never copy a foreign message, URL, headers, cause or body.
-function legacyRequestFailure(error: unknown, scenario: JsonContractScenario<unknown>["request"]): JsonContractError | undefined {
+// v0.1.7 predates the identity table. Recover only bounded HTTP metadata.
+// Use a local request or a redacted path, never a foreign message, URL or body.
+function legacyRequestFailure(error: unknown, scenario?: JsonContractScenario<unknown>["request"]): JsonContractError | undefined {
   if (!(error instanceof Error) || matches(error, JsonContractError, "http") ||
       Object.getPrototypeOf(error)?.constructor?.name !== "JsonContractError") return;
   const fields = Object.getOwnPropertyDescriptors(error);
   const { code, expectedStatus, status, phase, aborted } = fields as Record<string, PropertyDescriptor>;
-  if (fields.name?.value !== "JsonContractError" || expectedStatus?.value !== scenario.expectedStatus ||
+  if (fields.name?.value !== "JsonContractError" || !isFinalHttpStatus(expectedStatus?.value) ||
+      (scenario && expectedStatus?.value !== scenario.expectedStatus) ||
       !status || (status.value !== undefined && !isFinalHttpStatus(status.value))) return;
   const known: readonly JsonContractErrorCode[] = [
     "INVALID_REQUEST", "REQUEST_FAILED", "TIMEOUT", "UNEXPECTED_STATUS", "UNEXPECTED_CONTENT_TYPE",
     "UNEXPECTED_RESPONSE_BODY", "RESPONSE_TOO_LARGE", "RESPONSE_BODY_ERROR", "PARSER_ERROR",
   ];
   if (!known.includes(code?.value)) return;
+  const method = fields.method?.value;
+  const knownMethod = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(method);
   return new JsonContractError(code?.value, "contract request failed", {
-    method: scenario.method ?? "GET", path: reportPath(scenario.path), expectedStatus: scenario.expectedStatus,
+    method: scenario ? scenario.method ?? "GET" : knownMethod ? method : "[redacted]",
+    path: scenario ? reportPath(scenario.path) : "[redacted]", expectedStatus: expectedStatus?.value,
     status: status.value, aborted: aborted?.value === true ? true : undefined,
     phase: ["parser", "json", "schema"].includes(phase?.value) ? phase?.value : undefined,
   });
@@ -329,14 +372,20 @@ export interface ContractScenarioOptions {
   readonly assertionMode?: "first" | "all";
 }
 
-/** Keep scenario metadata and the original single-argument callback signature intact. */
-export function runContractScenario<T>(
-  scenario: JsonContractScenario<T> & { readonly body: "json" }, options?: ContractScenarioOptions,
+/** The 0.1.7 callback ignores any extra arguments supplied by a test runner. */
+export function runContractScenario<T>(scenario: JsonContractScenario<T>): Promise<void> {
+  return runContractScenarioWithOptions(scenario, {});
+}
+
+/** Explicitly opt in to a different assertion policy. */
+export function runContractScenarioWithOptions<T>(
+  scenario: JsonContractScenario<T> & { readonly body: "json" }, options: ContractScenarioOptions,
 ): Promise<void>;
-export function runContractScenario<T>(scenario: JsonContractScenario<T>, options: ContractScenarioOptions): Promise<void>;
-export function runContractScenario<T>(scenario: JsonContractScenario<T>): Promise<void>;
-export async function runContractScenario<T>(
-  scenario: JsonContractScenario<T>, options: ContractScenarioOptions = {},
+export function runContractScenarioWithOptions<T>(
+  scenario: JsonContractScenario<T>, options: ContractScenarioOptions,
+): Promise<void>;
+export async function runContractScenarioWithOptions<T>(
+  scenario: JsonContractScenario<T>, options: ContractScenarioOptions,
 ): Promise<void> {
   if (typeof scenario?.request !== "object" || scenario.request === null) {
     throw new ContractConfigurationError("scenario", "request", "A contract scenario requires request options");
@@ -554,11 +603,9 @@ function summarizeScenarioFailure(
     };
   }
   if ("phase" in failure && failure.phase === "assertion") {
-    const assertionFailures = failure.assertionFailures?.map((item) => summarizeAssertion(item, options));
     const response = {
       expectedStatus, status: failure.status, phase: failure.phase,
-      ...summarizeAssertion(failure, options),
-      ...(assertionFailures === undefined ? {} : { assertionFailures }),
+      ...getAssertionDetails(failure, options),
     };
     if (failure.code === "REQUEST_FAILED") {
       return { ...details(failure.code), ...response, aborted: true };

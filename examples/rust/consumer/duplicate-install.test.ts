@@ -49,8 +49,25 @@ test("another installation preserves HTTP status, diagnostics and flow errors wi
     const report = api.createContractReport([{ ...pair, ok: false, error }], [pair], { includeFieldPaths: false });
     const row = report.pairs[0];
     assert.ok(row?.kind === "failed" && row.failure.code === "RESPONSE_ASSERTION_FAILED");
-    assert.deepEqual(row.failure.diagnostic, { code: "TYPE_MISMATCH", expected: "boolean", actual: "string" });
+    assert.deepEqual(api.getAssertionDetails(row.failure).diagnostic, { code: "TYPE_MISMATCH", expected: "boolean", actual: "string" });
     assert.doesNotMatch(JSON.stringify(report), /private-/);
     return true;
   });
+});
+
+test("direct formatting of v0.1.7 errors preserves status and never trusts foreign paths", async () => {
+  await assert.rejects(legacyClient({ baseUrl }).request(request, JSON.parse), (error) => {
+    const http = api.formatContractFailure("Direct", error);
+    assert.equal(http.code, "UNEXPECTED_STATUS");
+    assert.equal(http.status, 200);
+    assert.equal(http.expectedStatus, 201);
+    assert.equal(http.path, "[redacted]");
+    assert.equal(http.origin, undefined);
+    const formatted = api.formatScenarioFailure("Direct", error, { pathTemplate: "/:resource" });
+    assert.deepEqual(formatted, { ...http, path: "/:resource" });
+    assert.doesNotMatch(JSON.stringify(formatted), /private-query|preferences/);
+    return true;
+  });
+  const foreign = Object.assign(new Error("private"), { name: "JsonContractError", code: "TIMEOUT" });
+  assert.equal(api.formatContractFailure("Other", foreign).code, "UNKNOWN_ERROR");
 });

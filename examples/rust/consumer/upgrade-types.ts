@@ -1,5 +1,5 @@
 import {
-  expectContract, formatContractFailure, runContractScenario,
+  expectContract, formatContractFailure, runContractScenario, runContractScenarioWithOptions, JsonContractScenarioError, type JsonContractScenarioFailure,
   type JsonContractScenario, type ContractConfigurationError, type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
 } from "http-json-contract";
 
@@ -41,7 +41,7 @@ export function legacyStatus(error: unknown, pair: RequiredContractPairFailure) 
 
 // A compiler that cannot resolve the assertion input can silently turn it into any.
 export function assertParserInference(client: JsonContractRequestClient) {
-  return runContractScenario({
+  return runContractScenarioWithOptions({
     name: "Todo state", client, body: "json",
     request: { path: "/todos", expectedStatus: 200 },
     parse: async (raw): Promise<{ completed: boolean }> => JSON.parse(raw),
@@ -68,4 +68,16 @@ export function legacyRunner(scenario: JsonContractScenario, expected?: boolean)
   void [scenario].map(runContractScenario);
   // @ts-expect-error Type-only checks take no argument, value checks require a boolean.
   expectContract(true).toBeBoolean(expected);
+}
+
+// The published assertion branch is also used as a key set and with application metadata.
+type PreviousAssertion = Extract<JsonContractScenarioFailure, { phase: "assertion" }>;
+export const previousFailureKeys = {
+  testName: true, method: true, path: true, status: true, expectedStatus: true,
+  code: true, phase: true, assertionName: true,
+} satisfies Record<keyof PreviousAssertion, true>;
+
+export function restoreLegacyFailure(failure: PreviousAssertion) {
+  const extended = { ...failure, assertionFailures: 1, diagnostic: "checkbox" };
+  return new JsonContractScenarioError(extended);
 }

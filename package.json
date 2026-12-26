@@ -41,10 +41,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test:example": "pnpm build && bash examples/rust/run.sh",
+    "test:demo": "tsc -p examples/rust/web/tsconfig.json && cargo build --locked --manifest-path examples/rust/Cargo.toml --target-dir examples/rust/target --features browser-demo && node --test scripts/browser-demo.test.mjs",
     "demo": "tsc -p examples/rust/web/tsconfig.json && cargo run --locked --manifest-path examples/rust/Cargo.toml --features browser-demo"
   },
   "devDependencies": {
     "@types/node": "22.20.1",
+    "playwright-core": "1.62.1",
     "typescript": "6.0.3",
     "valibot": "1.6.0",
     "zod": "4.6.7"

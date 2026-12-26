@@ -1,3 +1,4 @@
+import { getAssertionDetails } from "http-json-contract";
 import type { ContractAssertionFailure, ContractReport, JsonContractScenarioFailure } from "http-json-contract";
 
 const reasons = {
@@ -43,14 +44,15 @@ function describeFailure(failure: JsonContractScenarioFailure) {
     reason = "Response body failed schema validation";
   }
   if ("phase" in failure && failure.phase === "assertion") {
+    const details = getAssertionDetails(failure);
     if (failure.code === "TIMEOUT") reason = "Consumer response assertion timed out";
     if (failure.code === "REQUEST_FAILED") reason = "Consumer response assertion was cancelled";
-    if (failure.code !== "RESPONSE_ASSERTION_FAILED" || !failure.assertionFailures) {
-      if (failure.assertionName || failure.diagnostic) reason += " · " + describeAssertion(failure);
+    if (failure.code !== "RESPONSE_ASSERTION_FAILED" || !details.assertionFailures) {
+      if (failure.assertionName || details.diagnostic) reason += " · " + describeAssertion(details);
     }
-    if (failure.assertionFailures) {
+    if (details.assertionFailures) {
       if (failure.code !== "RESPONSE_ASSERTION_FAILED") reason += " · Earlier failures";
-      reason += " · " + failure.assertionFailures.map(describeAssertion).join("<br>");
+      reason += " · " + details.assertionFailures.map(describeAssertion).join("<br>");
     }
   }
   if (failure.code === "UNEXPECTED_STATUS") {

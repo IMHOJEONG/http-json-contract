@@ -46,9 +46,17 @@ async function execute(settings) {
   worker.stderr.resume();
   try {
     return await new Promise((resolve, reject) => {
-      worker.once("message", resolve);
-      worker.once("error", reject);
-      worker.once("exit", () => reject(new Error()));
+      let started = false;
+      function interrupted() {
+        if (started) resolve({ version: 1, ok: false, error: "EXECUTION_INCOMPLETE" });
+        else reject(new Error());
+      }
+      worker.on("message", (message) => {
+        if (message?.type === "executing") started = true;
+        else resolve(message);
+      });
+      worker.once("error", interrupted);
+      worker.once("exit", interrupted);
     });
   } finally {
     await worker.terminate();
@@ -95,7 +103,7 @@ async function main() {
     const current = JSON.stringify(report);
     if (current !== previous) print(report, settings.format);
     // An editor may save a temporarily incomplete file while a valid watch is running.
-    const configurationError = report.error && report.error !== "EXECUTION_INCOMPLETE";
+    const configurationError = report.error && !["EXECUTION_INCOMPLETE", "UNHANDLED_REJECTION"].includes(report.error);
     const retryEdit = previous !== undefined && report.error === "CONFIG_LOAD_FAILED";
     previous = current;
     if (settings.command !== "watch" || (configurationError && !retryEdit)) {

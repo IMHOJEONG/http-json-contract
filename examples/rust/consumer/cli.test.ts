@@ -205,3 +205,53 @@ test("CLI classifies unfinished execution separately from import and assertion t
     assert.equal(result.report.results[0].failure.code, "TIMEOUT");
   }
 });
+
+test("CLI snapshots assertions, expected headers and redaction settings before the first request", (t) => {
+  const cwd = fixture(t, `
+import { createJsonContractClient, expectContract } from "http-json-contract";
+const client = createJsonContractClient({baseUrl:process.env.API_BASE_URL});
+const common = { client, body:"json", parse:JSON.parse, request:{path:"/preferences",expectedStatus:200} };
+const checks = [{name:"Critical", check(){expectContract(false).at("private-key").toBeBoolean(true)}}];
+const headers = {"x-required":"present"};
+const report = {allowedFieldPaths:["public"]};
+export default [
+  {...common,name:"Setup",assertResponse(){
+    checks[0].check=()=>{}; checks[0].name="private-name";
+    delete headers["x-required"]; report.allowedFieldPaths.push("private-key");
+  }},
+  {...common,name:"Expected",assertResponse:checks,report},
+  {...common,name:"Header",expectedResponseHeaders:headers},
+];`);
+  const all = run(cwd, "run");
+  assert.equal(all.code, 1);
+  assert.deepEqual(all.report.summary, { passed: 1, failed: 2, waiting: 0 });
+  for (const [index, name, code] of [[1, "Expected", "RESPONSE_ASSERTION_FAILED"], [2, "Header", "MISSING_RESPONSE_HEADER"]] as const) {
+    const single = run(cwd, "run", "--name", name);
+    assert.equal(single.code, 1);
+    assert.equal(single.report.results[0].failure.code, code);
+    assert.deepEqual(all.report.results[index], single.report.results[0]);
+  }
+});
+
+test("CLI rejects floating promise failures without logging their reasons", (t) => {
+  for (const body of [
+    'Promise.reject(Error("private-reason"))',
+    '[false].forEach(async flag => { if (!flag) throw Error("private-value") })',
+  ]) {
+    const source = config.replace('name: "Normal"', 'name: "Normal", assertResponse(){' + body + '}');
+    const result = run(fixture(t, source), "run", "--name", "Normal");
+    assert.equal(result.code, 1);
+    assert.equal(result.report.error, "UNHANDLED_REJECTION");
+  }
+});
+
+test("CLI awaits returned work and distinguishes worker exit from a module load failure", (t) => {
+  const check = (body: string) => run(fixture(t, config.replace('name: "Normal"',
+    'name: "Normal", assertResponse(){' + body + '}')), "run", "--name", "Normal");
+  const returned = check('return Promise.reject(Error("private-reason"))');
+  assert.equal(returned.code, 1);
+  assert.equal(returned.report.results[0].failure.code, "RESPONSE_ASSERTION_FAILED");
+  const exit = check("process.exit(1)");
+  assert.equal(exit.code, 1);
+  assert.equal(exit.report.error, "EXECUTION_INCOMPLETE");
+});

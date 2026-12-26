@@ -60,6 +60,7 @@ npx http-json-contract run --format json
 - `watch`는 GET·HEAD만 허용합니다. 한 회차가 끝난 후 기본 1초(최소 100ms)를 기다리고, 설정과 파서를 새로 불러옵니다. 회차 시작 때 선택한 요청과 메서드를 고정합니다. 사용자 모듈에서 직접 보내는 요청은 통제하지 않습니다. 서버에 연결할 수 없으면 `waiting`, 계약이 깨지면 `failed`, 정상화되면 `passed`를 표시합니다. 결과가 달라질 때만 출력합니다. Ctrl+C로 종료합니다.
 - `--format json`은 단건 실행에서 JSON 하나를, 감시에서는 변경마다 한 줄씩 출력합니다. `version: 1`, `ok`, `summary`, `results`를 읽고 실패 시 `results[].phase`, `failure.code`, `failure.diagnostic` 또는 `failure.assertionFailures`로 원인을 확인합니다. CLI 설정 오류는 `error`로 보고합니다. 종료 코드는 성공 0, 계약 실패 1, 인자·모듈 로딩·이름 오류 2입니다.
 - CLI의 단언 대기는 기본 5초이며 시나리오의 `assertionTimeoutMs`로 조정합니다. 시간 초과는 `TIMEOUT`과 `phase: "assertion"`으로 보고합니다. 모듈 로딩은 끝났지만 파서 등의 Promise가 미완료 상태로 남고 Node에서 처리할 작업이 사라지면 `EXECUTION_INCOMPLETE`로 종료합니다(코드 1). 감시에서는 다음 회차에 다시 검사합니다. 파서의 대기 시간은 클라이언트에서 `parserTimeoutMs`로 지정하세요.
+- CLI는 실행 전 단언 이름과 함수, 기대 헤더, 보고 경로 목록을 복사합니다. 콜백이 공유하는 변수는 직접 관리하세요. 비동기 검사는 `for (const todo of todos) await check(todo)`처럼 모두 기다리세요. `forEach(async ...)`는 완료를 기다리지 않습니다. CLI가 다음 이벤트 루프 차례까지 처리되지 않은 거절을 감지하면 `UNHANDLED_REJECTION`으로 종료합니다(코드 1). 반환하지 않은 작업이 더 늦게 실패하면 감지하지 못할 수 있습니다.
 - CLI는 기본적으로 URL과 필드 경로를 숨깁니다. 표시할 경로는 위 예제처럼 정적인 템플릿과 허용 목록으로 한정하세요. 시나리오·단언 이름에는 응답 값이나 비밀을 넣지 마세요.
 
 ### 운영체제와 Node.js 지원 범위
@@ -510,11 +511,11 @@ await runContractScenario({
 
 #### v0.1.7에서 v0.1.8 후보로 업그레이드
 
-기존 코드는 기본적으로 첫 실패에서 중단하며, 단언 실패의 최상위 코드는 `RESPONSE_ASSERTION_FAILED`입니다. 여러 실패를 수집하려면 `runContractScenario(scenario, { assertionMode: "all" })`처럼 두 번째 인자를 사용하세요. 미게시 초기 후보에서 사용한 시나리오 자체의 `assertionMode`는 라이브러리 호출에서 읽지 않습니다. 기존 앱이 같은 이름으로 저장한 메타데이터와 `keyof JsonContractScenario`를 유지하기 위해서입니다. CLI 설정 파일에서는 시나리오의 `assertionMode`를 CLI가 두 번째 인자로 전달합니다. 모드 설정이 잘못되면 기존 설정 오류의 `field: "assertResponse"`로 분류해 v0.1.7의 필드별 오류 매핑을 유지합니다.
+기존 `runContractScenario(scenario)`는 첫 실패에서 멈추며 테스트 실행기가 넘기는 추가 인자를 무시합니다. 최상위 단언 오류 코드는 `RESPONSE_ASSERTION_FAILED`입니다. 여러 실패를 수집하려면 `runContractScenarioWithOptions(scenario, { assertionMode: "all" })`를 호출하세요. CLI는 설정 파일의 시나리오에 지정한 `assertionMode`를 이 함수에 전달합니다. 모드 설정이 잘못되면 기존 설정 오류의 `field: "assertResponse"`로 분류해 v0.1.7의 필드별 오류 매핑을 유지합니다.
 
 v0.1.7에는 CLI가 없었습니다. 이번 후보에서 [명령과 종료 코드](#로컬-감시와-단건-재현-cli-미게시), JSON 출력의 `version: 1`을 도입했습니다. ESM 라이브러리 진입점과 Node.js 최소 버전은 그대로입니다.
 
-같은 JavaScript 실행 환경에 후보가 두 번 설치된 경우에도 포매터는 두 설치본의 오류와 기대값 진단을 인식합니다. v0.1.7 클라이언트를 새 시나리오에서 호출할 때는 검증한 HTTP 코드와 상태만 복구하며 외부 예외의 메시지나 URL은 복사하지 않습니다. 직접 `instanceof`로 분기하는 코드에서는 같은 설치본의 클래스와 클라이언트를 사용하세요.
+같은 JavaScript 실행 환경에 후보가 두 번 설치된 경우에도 포매터는 두 설치본의 오류와 기대값 진단을 인식합니다. v0.1.7의 HTTP 오류를 새 포매터에 직접 전달하면 검증한 코드와 상태를 복구합니다. 경로는 직접 지정한 템플릿 또는 `[redacted]`로 표시합니다. 새 시나리오 안에서 구버전 클라이언트를 호출하면 시나리오의 요청 정보를 사용합니다. 반대로 구버전 포매터는 새 오류를 `UNKNOWN_ERROR`로 표시할 수 있습니다. 직접 `instanceof`로 분기하는 코드에서는 같은 설치본의 클래스와 클라이언트를 사용하세요.
 
 #### 여러 단언과 기대값 진단 (v0.1.8 후보, 미게시)
 
@@ -522,12 +523,12 @@ v0.1.7에는 CLI가 없었습니다. 이번 후보에서 [명령과 종료 코�
 
 ```ts
 import {
-  createJsonContractClient, expectContract, JsonContractScenarioError, runContractScenario,
+  createJsonContractClient, expectContract, getAssertionDetails, JsonContractScenarioError, runContractScenarioWithOptions,
 } from "http-json-contract";
 
 const client = createJsonContractClient({ baseUrl: process.env.API_BASE_URL! });
 try {
-  await runContractScenario({
+  await runContractScenarioWithOptions({
     name: "Todo 완료 상태",
     client,
     request: { path: "/todos/schema/string-completed", expectedStatus: 200 },
@@ -544,7 +545,7 @@ try {
   }, { assertionMode: "all" });
 } catch (error) {
   if (error instanceof JsonContractScenarioError && error.failure.code === "RESPONSE_ASSERTION_FAILED") {
-    console.log(error.failure.assertionFailures);
+    console.log(getAssertionDetails(error.failure).assertionFailures);
   }
   throw error;
 }
@@ -556,7 +557,7 @@ try {
 | 두 번째 항목 타입 | `TYPE_MISMATCH` | `todos[1].completed` | `"boolean"` | `"string"` |
 
 - `assertionMode`의 기본값은 `"first"`입니다. `"all"`에서는 파싱한 객체를 공유하고 각 단언을 차례로 기다립니다. 각 콜백의 첫 예외만 기록하므로 독립적인 검사는 이름을 나누고 데이터를 변경하지 마세요. 한 번이라도 실패하면 시나리오가 실패합니다.
-- `failure.assertionName`과 `failure.diagnostic`은 첫 실패를 가리킵니다. `"all"`의 `failure.assertionFailures`에는 실패한 검사만 선언 순서로 들어갑니다. 일반 예외는 검사 이름만 남깁니다. Flow와 Matrix에서는 실패한 단계나 조합을 한 번만 집계합니다.
+- TypeScript에서는 `const details = getAssertionDetails(error.failure)`로 진단을 읽습니다. 기존 `keyof JsonContractScenarioFailure`는 유지됩니다. `details.assertionName`과 `details.diagnostic`은 첫 실패를 가리킵니다. `"all"`의 `details.assertionFailures`에는 실패한 검사만 선언 순서로 들어갑니다. 일반 예외는 검사 이름만 남깁니다. Flow와 Matrix에서는 실패한 단계나 조합을 한 번만 집계합니다.
 - 취소·시간 초과가 발생하면 다음 검사를 시작하지 않습니다. 전체 목록은 시간 제한 하나를 공유합니다. 동기 코드는 실행 도중 중단할 수 없어 콜백이 반환하거나 예외를 던진 직후에도 경과 시간을 확인합니다. 라이브러리 직접 호출에는 기본 단언 제한이 없습니다. 이때 최상위 이름은 중단된 검사이며, 먼저 실패한 검사가 있으면 목록에 남습니다. HTTP·파싱·헤더 단계가 실패하면 단언을 실행하지 않습니다.
 - `expectContract(value)`는 `toBeBoolean()`, `toBeNumber()`, `toBeString()`, `toBeArray()`, `toBeObject()`, `toBeNull()`을 제공합니다. 누락된 값과 `undefined`는 `"missing"`, JSON의 null은 `"null"`입니다. 숫자는 유한해야 하고 객체 검사는 배열과 null을 제외합니다. `toBeBoolean(true)`처럼 상태를 지정한 경우에만 boolean 값 차이를 표시합니다. 타입 검사에는 인자를 생략하세요. `toBeBoolean(undefined)`는 기대값 누락으로 거부합니다.
 - `.at()`은 보고서에 표시할 경로를 지정합니다. 실제 값은 `expectContract()`에 직접 전달합니다. 이름과 경로에는 공개 가능한 정적 문자열만 사용하세요. 동적 키는 시나리오의 `report: { includeFieldPaths: false }`로 숨기거나 `report: { allowedFieldPaths: ["todos[*].completed"] }`로 제한합니다.
@@ -580,6 +581,8 @@ try {
 배포 정책 예제에 `CONTRACT_REPORT_FILE=contract-report.json`을 설정하면 종료 코드와 함께 JSON 파일을 얻을 수 있습니다. 예제를 직접 실행할 때는 `CONTRACT_SUMMARY_FILE`에 Markdown 요약 경로를 지정할 수 있습니다. [CI 보고서 예제](examples/rust/consumer/deployment-policy-example.ts)
 
 ## 브라우저 데모
+
+Chrome이 설치된 개발 환경에서 `pnpm test:demo`로 [브라우저 회귀 검사](scripts/browser-demo.test.mjs)를 실행할 수 있습니다. 실제 Rust 서버를 시작해 모듈 로딩, 첫 실행과 버튼 재실행, 배포 순서와 여섯 가지 오류 검출을 확인합니다. 패키지 사용에는 Chrome이 필요하지 않습니다.
 
 의존성을 설치한 뒤 `pnpm demo`를 실행하고 터미널에 출력된 주소를 엽니다. 기존 TypeScript 파서로 Rust의 구버전과 변경된 응답을 읽어 앱의 이메일 알림 상태와 배포 기준을 표시합니다. `theme`을 추가하면 알림이 계속 꺼져 있어 세 단계가 통과합니다. 알림 필드 이름을 바꾸면 HTTP `200`을 받고도 기존 파서가 기본값을 적용해 알림이 켜집니다. 이 조합은 동작 검증에 실패하고 다음 단계는 미실행입니다. 두 조합의 CI 보고서 JSON도 화면에서 펼쳐 볼 수 있습니다.
 

@@ -51,6 +51,10 @@ async fn assets(Path(path): Path<String>) -> Response {
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/src/index.js"),
         ),
+        "src/identity.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../web/dist/src/identity.js"),
+        ),
         "src/expectation.js" => (
             "text/javascript; charset=utf-8",
             include_str!("../web/dist/src/expectation.js"),

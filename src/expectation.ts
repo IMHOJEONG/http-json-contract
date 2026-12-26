@@ -21,14 +21,15 @@ export function getDiagnostic(error: unknown): ContractDiagnostic | undefined {
 }
 
 /** Rebuild public reports from known fields, including when constructed by JavaScript callers. */
-export function summarizeDiagnostic(diagnostic: ContractDiagnostic, path?: string): ContractDiagnostic | undefined {
+export function summarizeDiagnostic(diagnostic: { code: unknown; expected: unknown; actual: unknown }, path?: string): ContractDiagnostic | undefined {
   const field = typeof path === "string" ? { path } : {};
   const { code, expected, actual } = diagnostic;
   if (code === "VALUE_MISMATCH" && typeof expected === "boolean" && typeof actual === "boolean") {
     return { code, expected, actual, ...field };
   }
-  if (code === "TYPE_MISMATCH" && jsonTypes.includes(expected) &&
-      (actual === "missing" || actual === "non-json" || jsonTypes.includes(actual))) {
+  const isType = (value: unknown): value is JsonType => jsonTypes.some((type) => type === value);
+  if (code === "TYPE_MISMATCH" && isType(expected) &&
+      (actual === "missing" || actual === "non-json" || isType(actual))) {
     return { code, expected, actual, ...field };
   }
 }

@@ -3,9 +3,11 @@
 ## v0.1.8 후보 (미게시)
 
 - [CLI](README.md#로컬-감시와-단건-재현-cli-미게시)로 시나리오 목록 조회, 이름을 지정한 단건 실행, 읽기 전용 감시와 JSON 출력을 지원합니다. 중복 옵션과 빈 선택을 거부하고 요청 전 검증한 메서드를 고정합니다. 감시 중에 파서를 저장하거나 서버를 재시작해도 다시 검사합니다.
-- `runContractScenario(scenario, { assertionMode: "all" })`을 호출하면 한 응답에서 실패한 검사들을 선언 순서대로 보고합니다. 기본 동작은 첫 실패에서 멈춥니다.
+- `runContractScenarioWithOptions(scenario, { assertionMode: "all" })`을 호출하면 한 응답에서 실패한 검사들을 선언 순서대로 보고합니다. 기본 동작은 첫 실패에서 멈춥니다.
 - `expectContract(value).at("completed").toBeBoolean()`으로 누락·null·타입 오류를 구분합니다. 기대 상태를 전달하면 boolean 값 차이도 확인합니다. 최상위 오류 코드는 기존 `RESPONSE_ASSERTION_FAILED`를 유지합니다.
 - v0.1.7 시나리오 키와 단일 인자 호출을 보존합니다. 설치본이 섞인 경우의 진단, 명시적 `undefined` 기대값 거부, 동기 단언의 시간 제한 검사, CLI 로딩 실패와 미완료 실행 구분을 추가했습니다.
+- `getAssertionDetails(failure)`로 확장 진단을 읽습니다. 기존 실패 타입의 키를 유지하고 잘못된 추가 속성은 무시합니다. 구버전 HTTP 오류를 새 포매터에 전달해도 상태가 유지됩니다.
+- CLI에서 공유 단언·기대 헤더 변경에 따른 거짓 통과를 막고, 즉시 발생한 미처리 Promise 거절을 검출합니다. Rust 데모의 모듈 누락을 고치고 Chrome 실행 검사를 추가했습니다.
 - [사용법과 출력 예제](README.md#여러-단언과-기대값-진단-v018-후보-미게시) · [검증 이력](docs/improvements.md#v018-후보의-응답-단언-검증)
 
 ## v0.1.7 (2026-12-16)

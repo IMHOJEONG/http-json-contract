@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createContractReport, createJsonContractClient, expectContract, formatScenarioFailure,
-  JsonContractScenarioError, runContractFlow, runContractScenario, type JsonContractScenarioFailure,
+  getAssertionDetails, JsonContractScenarioError, runContractScenarioWithOptions, runContractFlow, runContractScenario, type JsonContractScenarioFailure,
 } from "http-json-contract";
 import { formatDeploymentSummary } from "./deployment-summary.ts";
 
@@ -19,7 +19,7 @@ const scenario = {
 for (const mode of [undefined, "first", "all"] as const) {
   test(`assertion mode ${mode ?? "default"} uses one response and keeps declaration order`, async () => {
     const calls: string[] = [];
-    await assert.rejects(runContractScenario({
+    await assert.rejects(runContractScenarioWithOptions({
       ...scenario,
       parse(raw) { calls.push("parse"); return scenario.parse(raw); },
       assertResponse: [
@@ -34,7 +34,7 @@ for (const mode of [undefined, "first", "all"] as const) {
       assert.equal(failure.assertionName, "First");
       assert.doesNotMatch(error.message, /private/);
       if (mode === "all") {
-        assert.deepEqual(failure.assertionFailures, [{ assertionName: "First" }, { assertionName: "Last" }]);
+        assert.deepEqual(getAssertionDetails(failure).assertionFailures, [{ assertionName: "First" }, { assertionName: "Last" }]);
       } else {
         assert.equal("assertionFailures" in failure, false);
       }
@@ -50,7 +50,7 @@ for (const mode of [undefined, "first", "all"] as const) {
 }
 
 test("all mode accepts added Rust fields when every check succeeds", async () => {
-  await runContractScenario({
+  await runContractScenarioWithOptions({
     ...scenario,
     assertResponse: [
       { name: "Size", check(data) { assert.equal(data.todos.length, 2); } },
@@ -64,7 +64,7 @@ for (const cause of ["abort", "timeout"]) {
     const controller = new AbortController();
     let rejectLate!: (reason: Error) => void;
     let later = false;
-    await assert.rejects(runContractScenario({
+    await assert.rejects(runContractScenarioWithOptions({
       ...scenario,
       request: { ...scenario.request, signal: controller.signal },
       assertionTimeoutMs: cause === "timeout" ? 40 : undefined,
@@ -82,7 +82,7 @@ for (const cause of ["abort", "timeout"]) {
       assert.ok("phase" in failure && failure.phase === "assertion");
       assert.equal(failure.code, cause === "timeout" ? "TIMEOUT" : "REQUEST_FAILED");
       assert.equal(failure.assertionName, "Pending");
-      assert.deepEqual(failure.assertionFailures, [{ assertionName: "Earlier" }]);
+      assert.deepEqual(getAssertionDetails(failure).assertionFailures, [{ assertionName: "Earlier" }]);
       assert.doesNotMatch(error.message, /private/);
       return true;
     });
@@ -105,7 +105,7 @@ for (const [variant, actual] of [
       assert.ok(error instanceof JsonContractScenarioError);
       const failure = error.failure;
       assert.equal(failure.code, "RESPONSE_ASSERTION_FAILED");
-      assert.deepEqual(failure.diagnostic, {
+      assert.deepEqual(getAssertionDetails(failure).diagnostic, {
         code: "TYPE_MISMATCH", path: "todos[1].completed", expected: "boolean", actual,
       });
       assert.equal("assertionFailures" in failure, false);
@@ -117,7 +117,7 @@ for (const [variant, actual] of [
 test("reports multiple safe diagnostics through a flow, a required pair and the Actions summary", async () => {
   const pair = { server: "Rust", consumer: "TS" };
   await assert.rejects(runContractFlow([
-    { name: "Read", run: () => runContractScenario({
+    { name: "Read", run: () => runContractScenarioWithOptions({
       ...scenario,
       request: { path: "/todos/schema/report-fixture?trace=private-query", expectedStatus: 200 },
       report: { allowedFieldPaths: ["todos[*].completed"] },
@@ -145,7 +145,7 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
     const failure = row.failure;
     assert.equal(failure.code, "RESPONSE_ASSERTION_FAILED");
     assert.equal(failure.assertionName, "State | first");
-    assert.deepEqual(failure.assertionFailures, [
+    assert.deepEqual(getAssertionDetails(failure).assertionFailures, [
       { assertionName: "State | first", diagnostic: {
         code: "VALUE_MISMATCH", path: "todos[*].completed", expected: false, actual: true,
       } },
@@ -155,7 +155,7 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
       { assertionName: "Hidden", diagnostic: { code: "TYPE_MISMATCH", expected: "string", actual: "null" } },
       { assertionName: "Custom" },
     ]);
-    assert.deepEqual(failure.diagnostic, failure.assertionFailures[0]?.diagnostic);
+    assert.deepEqual(getAssertionDetails(failure).diagnostic, getAssertionDetails(failure).assertionFailures?.[0]?.diagnostic);
     const summary = formatDeploymentSummary(report, false);
     assert.match(summary, /State &#124; first.*expected false, received true/);
     assert.match(summary, /State &#124; next.*expected boolean, received string/);
@@ -171,7 +171,7 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
 
 test("redacts diagnostic paths on the initial error and when formatting an existing failure", async () => {
   for (const hide of [true, false]) {
-    await assert.rejects(runContractScenario({
+    await assert.rejects(runContractScenarioWithOptions({
       ...scenario, report: { includeFieldPaths: !hide },
       assertResponse: [{ name: "Field", check() { expectContract("private-value").at("private-key").toBeNumber(); } }],
     }, { assertionMode: "all" }), (error) => {
@@ -181,8 +181,8 @@ test("redacts diagnostic paths on the initial error and when formatting an exist
       const formatted = formatScenarioFailure("safe", error, { includeFieldPaths: false });
       assert.doesNotMatch(JSON.stringify(formatted), /private-/);
       assert.equal(formatted.code, "RESPONSE_ASSERTION_FAILED");
-      assert.deepEqual(formatted.diagnostic, { code: "TYPE_MISMATCH", expected: "number", actual: "string" });
-      assert.equal(formatted.assertionFailures?.length, 1);
+      assert.deepEqual(getAssertionDetails(formatted).diagnostic, { code: "TYPE_MISMATCH", expected: "number", actual: "string" });
+      assert.equal(getAssertionDetails(formatted).assertionFailures?.length, 1);
       return true;
     });
   }
@@ -202,8 +202,8 @@ test("public scenario errors discard untrusted diagnostic content at both levels
   } as unknown as JsonContractScenarioFailure);
   assert.doesNotMatch(error.message, /private-/);
   assert.equal(error.failure.code, "RESPONSE_ASSERTION_FAILED");
-  assert.equal(error.failure.diagnostic, undefined);
-  assert.deepEqual(error.failure.assertionFailures, [
+  assert.equal(getAssertionDetails(error.failure).diagnostic, undefined);
+  assert.deepEqual(getAssertionDetails(error.failure).assertionFailures, [
     { assertionName: "State" },
     { assertionName: "Type", diagnostic: { code: "TYPE_MISMATCH", expected: "number", actual: "null" } },
   ]);
@@ -253,7 +253,7 @@ test("an explicitly missing expected state cannot become a type-only check", () 
 
 test("a synchronous overrun stops all checks and preserves previous failures", async () => {
   let later = false;
-  await assert.rejects(runContractScenario({
+  await assert.rejects(runContractScenarioWithOptions({
     ...scenario, assertionTimeoutMs: 30,
     assertResponse: [
       { name: "Before", check() { throw Error(); } },
@@ -266,8 +266,51 @@ test("a synchronous overrun stops all checks and preserves previous failures", a
     assert.ok("phase" in failure && failure.phase === "assertion");
     assert.equal(failure.code, "TIMEOUT");
     assert.equal(failure.assertionName, "Slow");
-    assert.deepEqual(failure.assertionFailures, [{ assertionName: "Before" }]);
+    assert.deepEqual(getAssertionDetails(failure).assertionFailures, [{ assertionName: "Before" }]);
     return true;
   });
   assert.equal(later, false);
+});
+
+test("legacy failure metadata cannot replace an assertion failure or leak a nested object", () => {
+  const failure = {
+    testName: "Restored", method: "GET", path: "/todos", status: 200, expectedStatus: 200,
+    code: "RESPONSE_ASSERTION_FAILED", phase: "assertion", assertionName: "Checkbox",
+  } as const;
+  for (const value of [1, [null], ["legacy"], [{ assertionName: { id: "private-id" } }],
+    [{ diagnostic: { code: "VALUE_MISMATCH", expected: "private", actual: false } }]]) {
+    const input = { ...failure, assertionFailures: value, diagnostic: "private-legacy" };
+    const error = new JsonContractScenarioError(input);
+    assert.deepEqual(error.failure, failure);
+    assert.deepEqual(formatScenarioFailure("restore", error), failure);
+    assert.deepEqual(JSON.parse(error.message), failure);
+  }
+});
+
+test("diagnostics do not invoke accessors or discard valid siblings in a restored list", () => {
+  const hidden = { get diagnostic(): never { throw Error("private-accessor"); } };
+  const restored = {
+    testName: "Restored", method: "GET", path: "/todos", status: 200, expectedStatus: 200,
+    code: "RESPONSE_ASSERTION_FAILED", phase: "assertion",
+    get diagnostic(): never { throw Error("private-accessor"); },
+    assertionFailures: [null, hidden, { assertionName: "Valid" }, { assertionName: { raw: "private" } }],
+  } as const;
+  const error = new JsonContractScenarioError(restored);
+  assert.deepEqual(getAssertionDetails(error.failure), { assertionFailures: [{ assertionName: "Valid" }] });
+  assert.doesNotMatch(error.message, /private/);
+});
+
+test("callback metadata cannot opt a v0.1.7 runner into all mode", async () => {
+  const calls: string[] = [];
+  const input = { ...scenario, assertResponse: [
+    { name: "Stop", check() { calls.push("first"); throw Error(); } },
+    { name: "Later", check() { calls.push("later"); } },
+  ] };
+  const invoke = (fn: (item: typeof input, metadata: { assertionMode: "all" }) => Promise<void>) =>
+    fn(input, { assertionMode: "all" });
+  await assert.rejects(invoke(runContractScenario), JsonContractScenarioError);
+  assert.deepEqual(calls, ["first"]);
+  calls.length = 0;
+  await assert.rejects(invoke(runContractScenarioWithOptions), JsonContractScenarioError);
+  assert.deepEqual(calls, ["first", "later"]);
 });

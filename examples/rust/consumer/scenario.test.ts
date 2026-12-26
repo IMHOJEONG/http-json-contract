@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ContractConfigurationError, createContractReport, createJsonContractClient, JsonContractScenarioError, runContractScenario,
+  ContractConfigurationError, createContractReport, createJsonContractClient, JsonContractScenarioError, runContractScenario, runContractScenarioWithOptions,
   type JsonContractScenario,
 } from "http-json-contract";
 import { parsePreferences } from "./preferences.ts";
@@ -53,7 +53,7 @@ for (const { name, field, assertionMode, ...overrides } of invalidScenarios) {
   test(`rejects a JavaScript scenario with ${name} before performing I/O`, async (context) => {
     const fetch = context.mock.method(globalThis, "fetch");
     const scenario = { ...validScenario, ...overrides } as unknown as JsonContractScenario;
-    await assert.rejects(runContractScenario(scenario, { assertionMode: assertionMode as "all" }), (error) => {
+    await assert.rejects(runContractScenarioWithOptions(scenario, { assertionMode: assertionMode as "all" }), (error) => {
       assert.ok(error instanceof TypeError);
       assert.ok(error instanceof ContractConfigurationError);
       assert.equal(error.name, "TypeError");

@@ -7,8 +7,9 @@ import { resolve } from "node:path";
 const usage = "http-json-contract <run|watch|list> [--file contract.mjs] [--name NAME] [--format text|json] [--interval MS]";
 
 function options() {
-  const { values, positionals } = parseArgs({
+  const { values, positionals, tokens } = parseArgs({
     allowPositionals: true,
+    tokens: true,
     options: {
       file: { type: "string", default: "contract.mjs" },
       name: { type: "string" },
@@ -17,6 +18,12 @@ function options() {
       help: { type: "boolean", short: "h" },
     },
   });
+  const seen = new Set();
+  for (const token of tokens) {
+    if (token.kind !== "option") continue;
+    if (seen.has(token.name)) throw new Error();
+    seen.add(token.name);
+  }
   if (values.help) return { help: true };
   const [command] = positionals;
   const interval = Number(values.interval ?? 1000);
@@ -88,10 +95,11 @@ async function main() {
     const current = JSON.stringify(report);
     if (current !== previous) print(report, settings.format);
     // An editor may save a temporarily incomplete file while a valid watch is running.
+    const configurationError = report.error && report.error !== "EXECUTION_INCOMPLETE";
     const retryEdit = previous !== undefined && report.error === "CONFIG_LOAD_FAILED";
     previous = current;
-    if (settings.command !== "watch" || (report.error && !retryEdit)) {
-      process.exitCode = report.error ? 2 : report.ok ? 0 : 1;
+    if (settings.command !== "watch" || (configurationError && !retryEdit)) {
+      process.exitCode = configurationError ? 2 : report.ok ? 0 : 1;
       return;
     }
     await delay(settings.interval);

@@ -1,3 +1,4 @@
+import { register } from "./identity.js";
 type SchemaPathSegment = PropertyKey | { readonly key: PropertyKey };
 
 interface SchemaIssue {
@@ -37,12 +38,14 @@ export class SchemaValidationError extends Error {
   constructor(issues: readonly SchemaIssue[]) {
     super("response did not match the schema");
     this.paths = [...new Set(issues.map(fieldPath))];
+    register(this, "schema");
   }
 }
 
 export class SchemaJsonSyntaxError extends SyntaxError {
   constructor(cause: unknown) {
     super("response body is not valid JSON", { cause });
+    register(this, "syntax");
   }
 }
 

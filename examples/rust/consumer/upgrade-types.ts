@@ -1,6 +1,6 @@
 import {
   expectContract, formatContractFailure, runContractScenario,
-  type ContractConfigurationError, type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
+  type JsonContractScenario, type ContractConfigurationError, type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
 } from "http-json-contract";
 
 // v0.1.7 consumers can exhaustively map configuration errors without adding a key.
@@ -45,7 +45,6 @@ export function assertParserInference(client: JsonContractRequestClient) {
     name: "Todo state", client, body: "json",
     request: { path: "/todos", expectedStatus: 200 },
     parse: async (raw): Promise<{ completed: boolean }> => JSON.parse(raw),
-    assertionMode: "all",
     assertResponse: [{
       name: "Checkbox",
       check(todo) {
@@ -54,5 +53,19 @@ export function assertParserInference(client: JsonContractRequestClient) {
         type RenamedField = typeof todo.is_completed;
       },
     }],
-  });
+  }, { assertionMode: "all" });
+}
+
+// Adding an optional property would also break exhaustive key maps in v0.1.7 clients.
+export const previousScenarioKeys = {
+  name: true, client: true, request: true, body: true, parse: true, assertResponse: true,
+  assertionTimeoutMs: true, expectedResponseHeaders: true, report: true,
+} satisfies Record<keyof JsonContractScenario, true>;
+
+export function legacyRunner(scenario: JsonContractScenario, expected?: boolean) {
+  const extended = { ...scenario, assertionMode: "soft" as const };
+  void runContractScenario(extended);
+  void [scenario].map(runContractScenario);
+  // @ts-expect-error Type-only checks take no argument, value checks require a boolean.
+  expectContract(true).toBeBoolean(expected);
 }

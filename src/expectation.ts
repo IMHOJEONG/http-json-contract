@@ -1,3 +1,5 @@
+import { diagnostics } from "./identity.js";
+
 const jsonTypes = ["boolean", "string", "number", "array", "object", "null"] as const;
 type JsonType = typeof jsonTypes[number];
 type ActualType = JsonType | "missing" | "non-json";
@@ -8,8 +10,6 @@ export type ContractDiagnostic = { readonly path?: string } & (
 );
 
 // Only trust diagnostics created here. A thrown parser or assertion error may contain response data.
-const diagnostics = new WeakMap<object, ContractDiagnostic>();
-
 function mismatch(diagnostic: ContractDiagnostic): never {
   const error = new Error("Response expectation failed");
   diagnostics.set(error, diagnostic);
@@ -50,7 +50,8 @@ export interface ContractExpectation {
   /** Label the value with a static field path. Does not read properties or traverse the input. */
   at(path: string): ContractExpectation;
   /** Pass a boolean to compare and report the exact state. Without it only the type is checked. */
-  toBeBoolean(expected?: boolean): void;
+  toBeBoolean(): void;
+  toBeBoolean(expected: boolean): void;
   toBeString(): void;
   toBeNumber(): void;
   toBeArray(): void;
@@ -69,10 +70,10 @@ function expectation(value: unknown, path?: string): ContractExpectation {
       if (typeof label !== "string" || !label.trim()) throw new TypeError("Expected a non-empty field path");
       return expectation(value, label);
     },
-    toBeBoolean(expected) {
+    toBeBoolean(expected?: boolean) {
+      if (arguments.length > 0 && typeof expected !== "boolean") throw new TypeError("Expected a boolean state");
       check("boolean");
       if (expected === undefined) return;
-      if (typeof expected !== "boolean") throw new TypeError("Expected a boolean state");
       if (typeof value === "boolean" && value !== expected) {
         mismatch({ code: "VALUE_MISMATCH", path, expected, actual: value });
       }

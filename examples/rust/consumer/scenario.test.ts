@@ -49,11 +49,11 @@ const invalidScenarios = [
   { name: "an empty-body scenario on a client without that method", field: "client", body: "empty", parse: undefined, client: { request: client.request } },
 ];
 
-for (const { name, field, ...overrides } of invalidScenarios) {
+for (const { name, field, assertionMode, ...overrides } of invalidScenarios) {
   test(`rejects a JavaScript scenario with ${name} before performing I/O`, async (context) => {
     const fetch = context.mock.method(globalThis, "fetch");
     const scenario = { ...validScenario, ...overrides } as unknown as JsonContractScenario;
-    await assert.rejects(runContractScenario(scenario), (error) => {
+    await assert.rejects(runContractScenario(scenario, { assertionMode: assertionMode as "all" }), (error) => {
       assert.ok(error instanceof TypeError);
       assert.ok(error instanceof ContractConfigurationError);
       assert.equal(error.name, "TypeError");

@@ -1,3 +1,4 @@
+import { matches, register } from "./identity.js";
 import { ContractConfigurationError } from "./configuration.js";
 import { getDiagnostic, summarizeDiagnostic, type ContractDiagnostic } from "./expectation.js";
 import { ContractCheckFailed, type ContractMatrixPair, type ContractMatrixResult } from "./matrix.js";
@@ -100,6 +101,7 @@ export class JsonContractError extends Error {
       cause: details.cause,
     });
     this.name = "JsonContractError";
+    register(this, "http");
     this.code = code;
     this.method = details.method;
     this.path = details.path;
@@ -174,6 +176,7 @@ export class JsonContractScenarioError extends Error {
     const report = summarizeScenarioFailure(failure);
     super(JSON.stringify(report));
     this.name = "JsonContractScenarioError";
+    register(this, "scenario");
     this.failure = report;
   }
 }
@@ -221,8 +224,8 @@ export function formatContractFailure(
   error: unknown,
   { pathTemplate, includeFieldPaths = true, allowedFieldPaths }: JsonContractFailureOptions = {},
 ): JsonContractFailure {
-  if (!(error instanceof JsonContractError)) return { testName, code: "UNKNOWN_ERROR" };
-  const paths = includeFieldPaths && error.cause instanceof SchemaValidationError
+  if (!matches(error, JsonContractError, "http")) return { testName, code: "UNKNOWN_ERROR" };
+  const paths = includeFieldPaths && matches(error.cause, SchemaValidationError, "schema")
     ? error.cause.paths
     : undefined;
   const fieldPaths = paths && allowedFieldPaths ? selectFieldPaths(paths, allowedFieldPaths) : paths;
@@ -259,8 +262,6 @@ export type JsonContractScenario<T = unknown> = {
     readonly body: "json";
     readonly parse: (body: string) => T | Promise<T>;
     readonly assertResponse?: ResponseAssertion<T> | readonly NamedResponseAssertion<T>[];
-    /** Stop at the first failure (default) or collect failures sequentially on the same parsed response. */
-    readonly assertionMode?: "first" | "all";
     /** Maximum time to wait for the response assertion, measured after parsing and header checks. */
     readonly assertionTimeoutMs?: number;
   } & (
@@ -274,7 +275,6 @@ export type JsonContractScenario<T = unknown> = {
     readonly body: "empty";
     readonly parse?: never;
     readonly assertResponse?: never;
-    readonly assertionMode?: never;
     readonly assertionTimeoutMs?: never;
     readonly expectedResponseHeaders?: Readonly<Record<string, string>>;
   }
@@ -303,8 +303,41 @@ function prepareExpectedResponseHeaders(input: Readonly<Record<string, string>>)
   return headers;
 }
 
-/** Check one HTTP response and throw a formatted failure for the test runner. */
-export async function runContractScenario<T>(scenario: JsonContractScenario<T>): Promise<void> {
+// v0.1.7 has no shared identity table. Only recover validated status metadata
+// in a request context. Never copy a foreign message, URL, headers, cause or body.
+function legacyRequestFailure(error: unknown, scenario: JsonContractScenario<unknown>["request"]): JsonContractError | undefined {
+  if (!(error instanceof Error) || matches(error, JsonContractError, "http") ||
+      Object.getPrototypeOf(error)?.constructor?.name !== "JsonContractError") return;
+  const fields = Object.getOwnPropertyDescriptors(error);
+  const { code, expectedStatus, status, phase, aborted } = fields as Record<string, PropertyDescriptor>;
+  if (fields.name?.value !== "JsonContractError" || expectedStatus?.value !== scenario.expectedStatus ||
+      !status || (status.value !== undefined && !isFinalHttpStatus(status.value))) return;
+  const known: readonly JsonContractErrorCode[] = [
+    "INVALID_REQUEST", "REQUEST_FAILED", "TIMEOUT", "UNEXPECTED_STATUS", "UNEXPECTED_CONTENT_TYPE",
+    "UNEXPECTED_RESPONSE_BODY", "RESPONSE_TOO_LARGE", "RESPONSE_BODY_ERROR", "PARSER_ERROR",
+  ];
+  if (!known.includes(code?.value)) return;
+  return new JsonContractError(code?.value, "contract request failed", {
+    method: scenario.method ?? "GET", path: reportPath(scenario.path), expectedStatus: scenario.expectedStatus,
+    status: status.value, aborted: aborted?.value === true ? true : undefined,
+    phase: ["parser", "json", "schema"].includes(phase?.value) ? phase?.value : undefined,
+  });
+}
+
+export interface ContractScenarioOptions {
+  /** Collect failures sequentially on one response. The default stops at the first failure. */
+  readonly assertionMode?: "first" | "all";
+}
+
+/** Keep scenario metadata and the original single-argument callback signature intact. */
+export function runContractScenario<T>(
+  scenario: JsonContractScenario<T> & { readonly body: "json" }, options?: ContractScenarioOptions,
+): Promise<void>;
+export function runContractScenario<T>(scenario: JsonContractScenario<T>, options: ContractScenarioOptions): Promise<void>;
+export function runContractScenario<T>(scenario: JsonContractScenario<T>): Promise<void>;
+export async function runContractScenario<T>(
+  scenario: JsonContractScenario<T>, options: ContractScenarioOptions = {},
+): Promise<void> {
   if (typeof scenario?.request !== "object" || scenario.request === null) {
     throw new ContractConfigurationError("scenario", "request", "A contract scenario requires request options");
   }
@@ -328,7 +361,7 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
       throw new ContractConfigurationError("scenario", "assertResponse", "Expected a JSON assertion or uniquely named checks");
     }
   }
-  const mode = scenario.assertionMode;
+  const mode = options?.assertionMode;
   if (mode !== undefined && (assertions === undefined || (mode !== "first" && mode !== "all"))) {
     throw new ContractConfigurationError("scenario", "assertResponse", 'assertionMode requires "first" or "all" with assertResponse');
   }
@@ -368,7 +401,8 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
     try {
       return await request();
     } catch (error) {
-      throw new JsonContractScenarioError(formatContractFailure(scenario.name, error, scenario.report));
+      const failure = legacyRequestFailure(error, scenario.request) ?? error;
+      throw new JsonContractScenarioError(formatContractFailure(scenario.name, failure, scenario.report));
     }
   }
 
@@ -419,20 +453,29 @@ export async function runContractScenario<T>(scenario: JsonContractScenario<T>):
   const collected = () => mode === "all" && failures.length > 0 ? { assertionFailures: failures } : {};
   let active: string | undefined;
   let stopped = false;
+  // Timers cannot fire while a synchronous check is occupying the event loop.
+  const deadline = assertionTimeoutMs === undefined ? undefined : performance.now() + assertionTimeoutMs;
+  function checkDeadline() {
+    if (request.signal?.aborted) throw new ResponseCheckCancelledError(request.signal);
+    if (deadline !== undefined && performance.now() >= deadline) {
+      throw new ResponseCheckTimeoutError("response assertion timed out");
+    }
+  }
   try {
     await waitForResponseCheck(async () => {
       for (const { name, check } of checks) {
         if (stopped) return;
-        if (request.signal?.aborted) throw new ResponseCheckCancelledError(request.signal);
+        checkDeadline();
         active = name;
         try {
           if (await check(data) !== undefined) throw new TypeError("A response assertion must return void");
         } catch (error) {
           if (stopped) return;
-          if (request.signal?.aborted) throw new ResponseCheckCancelledError(request.signal);
+          checkDeadline();
           failures.push(summarizeAssertion({ assertionName: name, diagnostic: getDiagnostic(error) }, scenario.report));
           if (mode !== "all") break;
         }
+        checkDeadline();
       }
     }, assertionTimeoutMs, request.signal, "response assertion timed out");
   } catch (error) {
@@ -480,6 +523,7 @@ export class ContractFlowError extends Error {
   constructor(readonly result: ContractFlowResult) {
     super(JSON.stringify(result));
     this.name = "ContractFlowError";
+    register(this, "flow");
   }
 }
 
@@ -541,11 +585,11 @@ function summarizeScenarioFailure(
 export function formatScenarioFailure(
   testName: string, error: unknown, options?: JsonContractFailureOptions,
 ): JsonContractScenarioFailure {
-  if (error instanceof ContractConfigurationError) {
+  if (matches(error, ContractConfigurationError, "configuration")) {
     return { testName, code: error.code, phase: "configuration", scope: error.scope, field: error.field };
   }
-  if (error instanceof ContractCheckFailed) return { testName, code: "CHECK_RETURNED_FALSE", scope: error.scope };
-  return error instanceof JsonContractScenarioError
+  if (matches(error, ContractCheckFailed, "check")) return { testName, code: "CHECK_RETURNED_FALSE", scope: error.scope };
+  return matches(error, JsonContractScenarioError, "scenario")
     ? summarizeScenarioFailure(error.failure, options)
     : formatContractFailure(testName, error, options);
 }
@@ -646,7 +690,7 @@ function reportPair(
   if (result.ok) return { ...pair, kind: "passed" };
 
   const name = `${server} × ${consumer}`;
-  if (result.error instanceof ContractFlowError) {
+  if (matches(result.error, ContractFlowError, "flow")) {
     const steps: ContractFlowStepResult[] = result.error.result.steps.map((step) =>
       step.status === "failed"
         ? { name: step.name, status: step.status, failure: summarizeScenarioFailure(step.failure, options) }
@@ -1064,9 +1108,9 @@ export function createJsonContractClient({
           ...responseDetails, cause, phase: "parser",
         });
       }
-      const phase = cause instanceof SchemaJsonSyntaxError
+      const phase = matches(cause, SchemaJsonSyntaxError, "syntax")
         ? "json"
-        : cause instanceof SchemaValidationError
+        : matches(cause, SchemaValidationError, "schema")
           ? "schema"
           : undefined;
       throw new JsonContractError(

@@ -40,6 +40,7 @@ done
 
 manifest="$package_dir/package.json"
 consumer_dependencies=(
+  "legacy-hjc@npm:http-json-contract@0.1.7"
   "$(node -p '"zod@" + require(process.argv[1]).devDependencies.zod' "$manifest")"
   "$(node -p '"valibot@" + require(process.argv[1]).devDependencies.valibot' "$manifest")"
 )

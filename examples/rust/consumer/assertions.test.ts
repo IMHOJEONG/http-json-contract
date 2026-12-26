@@ -21,14 +21,13 @@ for (const mode of [undefined, "first", "all"] as const) {
     const calls: string[] = [];
     await assert.rejects(runContractScenario({
       ...scenario,
-      assertionMode: mode,
       parse(raw) { calls.push("parse"); return scenario.parse(raw); },
       assertResponse: [
         { name: "First", async check() { await Promise.resolve(); calls.push("A"); throw Error("private-async"); } },
         { name: "OK", check() { calls.push("B"); } },
         { name: "Last", check() { calls.push("C"); throw Error("private-sync"); } },
       ],
-    }), (error) => {
+    }, { assertionMode: mode }), (error) => {
       assert.ok(error instanceof JsonContractScenarioError);
       const failure = error.failure;
       assert.equal(failure.code, "RESPONSE_ASSERTION_FAILED");
@@ -52,12 +51,12 @@ for (const mode of [undefined, "first", "all"] as const) {
 
 test("all mode accepts added Rust fields when every check succeeds", async () => {
   await runContractScenario({
-    ...scenario, assertionMode: "all",
+    ...scenario,
     assertResponse: [
       { name: "Size", check(data) { assert.equal(data.todos.length, 2); } },
       { name: "Toggle", async check(data) { assert.equal(data.todos[1]?.completed, false); } },
     ],
-  });
+  }, { assertionMode: "all" });
 });
 
 for (const cause of ["abort", "timeout"]) {
@@ -66,7 +65,7 @@ for (const cause of ["abort", "timeout"]) {
     let rejectLate!: (reason: Error) => void;
     let later = false;
     await assert.rejects(runContractScenario({
-      ...scenario, assertionMode: "all",
+      ...scenario,
       request: { ...scenario.request, signal: controller.signal },
       assertionTimeoutMs: cause === "timeout" ? 40 : undefined,
       assertResponse: [
@@ -77,7 +76,7 @@ for (const cause of ["abort", "timeout"]) {
         } },
         { name: "Later", check() { later = true; } },
       ],
-    }), (error) => {
+    }, { assertionMode: "all" }), (error) => {
       assert.ok(error instanceof JsonContractScenarioError);
       const failure = error.failure;
       assert.ok("phase" in failure && failure.phase === "assertion");
@@ -119,7 +118,7 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
   const pair = { server: "Rust", consumer: "TS" };
   await assert.rejects(runContractFlow([
     { name: "Read", run: () => runContractScenario({
-      ...scenario, assertionMode: "all",
+      ...scenario,
       request: { path: "/todos/schema/report-fixture?trace=private-query", expectedStatus: 200 },
       report: { allowedFieldPaths: ["todos[*].completed"] },
       assertResponse: [
@@ -134,7 +133,7 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
           throw { diagnostic: { code: "TYPE_MISMATCH", actual: "private-text" }, message: "private-error" };
         } },
       ],
-    }) },
+    }, { assertionMode: "all" }) },
     { name: "Write", run() { assert.fail("must be skipped"); } },
   ]), (error) => {
     assert.ok(error instanceof Error);
@@ -173,9 +172,9 @@ test("reports multiple safe diagnostics through a flow, a required pair and the 
 test("redacts diagnostic paths on the initial error and when formatting an existing failure", async () => {
   for (const hide of [true, false]) {
     await assert.rejects(runContractScenario({
-      ...scenario, assertionMode: "all", report: { includeFieldPaths: !hide },
+      ...scenario, report: { includeFieldPaths: !hide },
       assertResponse: [{ name: "Field", check() { expectContract("private-value").at("private-key").toBeNumber(); } }],
-    }), (error) => {
+    }, { assertionMode: "all" }), (error) => {
       assert.ok(error instanceof JsonContractScenarioError);
       assert.equal(error.message.includes("private-key"), !hide);
       assert.doesNotMatch(error.message, /private-value/);
@@ -223,4 +222,52 @@ test("JSON expectations distinguish arrays, null, finite numbers and boolean sta
   assert.throws(() => expectContract(NaN).toBeNumber());
   assert.throws(() => expectContract("private-value").toBeBoolean(), { message: "Response expectation failed" });
   assert.throws(() => expectContract(undefined).at(" ").toBeString(), TypeError);
+});
+
+test("v0.1.7 scenario metadata cannot change the default execution policy", async () => {
+  for (const assertionMode of ["soft", "all"]) {
+    const seen: number[] = [];
+    const legacy = {
+      ...scenario, assertionMode,
+      assertResponse: [
+        { name: "Stop", check() { seen.push(1); throw Error(); } },
+        { name: "Not reached", check() { seen.push(2); } },
+      ],
+    };
+    await assert.rejects(runContractScenario(legacy), (error) => {
+      assert.ok(error instanceof JsonContractScenarioError);
+      assert.equal(error.failure.code, "RESPONSE_ASSERTION_FAILED");
+      assert.equal("assertionFailures" in error.failure, false);
+      return true;
+    });
+    assert.deepEqual(seen, [1]);
+  }
+});
+
+test("an explicitly missing expected state cannot become a type-only check", () => {
+  const check = expectContract(false);
+  check.toBeBoolean();
+  check.toBeBoolean(false);
+  assert.throws(() => Reflect.apply(check.toBeBoolean, check, [undefined]), TypeError);
+});
+
+test("a synchronous overrun stops all checks and preserves previous failures", async () => {
+  let later = false;
+  await assert.rejects(runContractScenario({
+    ...scenario, assertionTimeoutMs: 30,
+    assertResponse: [
+      { name: "Before", check() { throw Error(); } },
+      { name: "Slow", check() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 65); } },
+      { name: "After", check() { later = true; } },
+    ],
+  }, { assertionMode: "all" }), (error) => {
+    assert.ok(error instanceof JsonContractScenarioError);
+    const failure = error.failure;
+    assert.ok("phase" in failure && failure.phase === "assertion");
+    assert.equal(failure.code, "TIMEOUT");
+    assert.equal(failure.assertionName, "Slow");
+    assert.deepEqual(failure.assertionFailures, [{ assertionName: "Before" }]);
+    return true;
+  });
+  assert.equal(later, false);
 });

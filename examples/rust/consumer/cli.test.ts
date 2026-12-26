@@ -125,3 +125,83 @@ export default [{
   writeFileSync(parser, "export const parse = JSON.parse;");
   assert.equal(await status(), "passed");
 });
+
+test("CLI rejects repeated selectors and options before loading the file", (t) => {
+  const cwd = fixture(t, 'throw Error("must not load")');
+  for (const args of [
+    ["run", "--name", "critical", "--name=green"],
+    ["run", "--file=missing.mjs", "--file", "contract.mjs"],
+    ["run", "--format=text"],
+    ["watch", "--interval=100", "--interval=200"],
+  ]) {
+    const result = run(cwd, ...args);
+    assert.equal(result.code, 2);
+    assert.equal(result.report.error, "INVALID_ARGUMENTS");
+  }
+});
+
+test("CLI uses one stable name for selection, execution and reporting", (t) => {
+  const cwd = fixture(t, config.replace('name: "Normal"', 'get name() { return ++reads === 1 ? "Normal" : "Changed" }')
+    .replace("export default", "let reads = 0; export default"));
+  const { code, report } = run(cwd, "run", "--name", "Normal");
+  assert.equal(code, 0);
+  assert.deepEqual(report.results, [{ name: "Normal", status: "passed" }]);
+  const empty = fixture(t, 'const items = [{}]; items[Symbol.iterator] = function* () {}; export default items;');
+  assert.equal(run(empty, "run").code, 2);
+});
+
+test("watch sends only the vetted GET and HEAD even when an earlier check edits shared requests",
+  { timeout: 15000 }, async (t) => {
+    const methods: string[] = [];
+    const server = createServer((req, res) => {
+      methods.push(req.method!);
+      res.writeHead(204, { connection: "close" });
+      res.end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    let watcher: ChildProcessWithoutNullStreams | undefined;
+    t.after(async () => {
+      server.close();
+      if (watcher && watcher.exitCode === null && watcher.signalCode === null) {
+        watcher.kill();
+        await once(watcher, "exit");
+      }
+    });
+    const cwd = fixture(t, `
+import { createJsonContractClient } from "http-json-contract";
+const client = createJsonContractClient({baseUrl:"http://127.0.0.1:${address.port}"});
+const second = {path:"/second", expectedStatus:204};
+let reads = 0;
+const third = {path:"/third", expectedStatus:204, get method() { return ++reads === 1 ? "HEAD" : "POST"; }};
+export default [
+  {name:"edit", body:"json", client:{request:async () => ({})},
+    request:{path:"/",expectedStatus:200}, parse:JSON.parse, assertResponse(){second.method="POST"}},
+  {name:"get", body:"empty", client, request:second},
+  {name:"head", body:"empty", client, request:third},
+];`);
+    watcher = spawn(process.execPath, [cli, "watch", "--interval", "60000", "--format", "json"], { cwd });
+    const lines = createInterface({ input: watcher.stdout });
+    const [line] = await once(lines, "line");
+    assert.deepEqual(JSON.parse(line).summary, { passed: 3, failed: 0, waiting: 0 });
+    assert.deepEqual(methods, ["GET", "HEAD"]);
+  });
+
+test("CLI classifies unfinished execution separately from import and assertion timeouts", (t) => {
+  const pending = '() => new Promise(() => {})';
+  const load = run(fixture(t, "await new Promise(() => {}); export default []"), "run");
+  assert.equal(load.code, 2);
+  assert.equal(load.report.error, "CONFIG_LOAD_FAILED");
+  const parse = run(fixture(t, config.replace("parse: JSON.parse", "parse: " + pending)), "run", "--name", "Normal");
+  assert.equal(parse.code, 1);
+  assert.equal(parse.report.error, "EXECUTION_INCOMPLETE");
+  for (const timeout of ["", "assertionTimeoutMs: 40,"]) {
+    const source = config.replace('name: "Normal"', 'name: "Normal", ' + timeout + ' assertResponse: ' + pending);
+    const result = run(fixture(t, source), "run", "--name", "Normal");
+    assert.equal(result.code, 1);
+    assert.equal(result.report.results[0].phase, "assertion");
+    assert.equal(result.report.results[0].failure.code, "TIMEOUT");
+  }
+});

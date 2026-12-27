@@ -1,6 +1,6 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.7](https://www.npmjs.com/package/http-json-contract/v/0.1.7)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.7 PR](https://github.com/IMHOJEONG/http-json-contract/pull/8)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.8](https://www.npmjs.com/package/http-json-contract/v/0.1.8)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.8 PR](https://github.com/IMHOJEONG/http-json-contract/pull/10)
 
 ## 게시된 개선
 
@@ -13,6 +13,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.4` | Standard Schema 연결과 필드별 오류 경로, Rust·TypeScript 구·신 버전 조합 검사, 두 레지스트리의 게시본 검증을 추가했습니다. [변경 상세](#v014-변경과-검증) · [게시본 검증](#v014-게시본-검증) |
 | `v0.1.6` | 요청 시나리오의 응답 헤더 검사, 필수 배포 조합의 결과 검증, 호출자 신호로 비동기 파서 대기 취소를 추가했습니다. [변경 상세](#v016-후속-개선과-회귀-검증) · [게시본 검증](#v016-게시본-설치-검증) |
 | `v0.1.7` | 파싱 결과에 이름 있는 단언을 실행하고, 실패한 단계와 서버·소비자 조합을 보고합니다. 단계나 조합 검사가 `false`를 반환하면 실패로 판정합니다. [변경 상세](../CHANGELOG.md) · [게시본 검증](#v017-게시본-설치-검증) |
+| `v0.1.8` | CLI로 단건 실행과 감시를 지원합니다. `runContractScenarioWithOptions`로 여러 단언 실패를 수집하고 `getAssertionDetails`로 기대값과 실제값을 확인합니다. [사용법](../README.md#여러-단언과-기대값-진단-v018) · [게시본 검증](#v018-게시본-설치-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -651,7 +652,7 @@ macOS arm64의 Node.js 24.22.1, Rust 1.96.0에서 최종 설치본의 TypeScript
 npm에서 받은 `http-json-contract@0.1.7`과 로컬 `0.1.8` tarball에 [이전 소비자 코드](https://github.com/IMHOJEONG/http-json-contract/tree/e81646aa49f4c3db7ba280d5445c7816fba24d47/examples/rust/consumer)를 그대로 연결했습니다. Node.js 24.22.1에서 각각 TypeScript 6.0.3·7.0.2와 5.3.3 업그레이드 예제가 통과했고, Rust 서버 테스트 158개씩 통과했습니다. 최신 후보용 소비자로는 177개가 통과했습니다.
 
 - 기존 ESM 진입점, 런타임 의존성, Node.js 최소 버전과 기본 첫 실패 동작을 유지합니다. [타입 회귀 검사](../examples/rust/consumer/upgrade-types.ts)에서 기존 설정 오류 필드를 모두 매핑합니다. 잘못된 `assertionMode`는 `field: "assertResponse"`로 보고합니다.
-- npm v0.1.7에는 실행 파일이 없습니다. v0.1.8 후보의 [CLI 호환성 검사](../examples/rust/consumer/cli.test.ts)가 명령, 종료 코드와 JSON 구조의 첫 기준입니다. 이 버전은 아직 게시하지 않았습니다.
+- npm v0.1.7에는 실행 파일이 없습니다. v0.1.8 후보의 [CLI 호환성 검사](../examples/rust/consumer/cli.test.ts)가 명령, 종료 코드와 JSON 구조의 첫 기준입니다. 이 시점에는 게시 전 tarball로 검사했습니다.
 
 ### Windows에서 CLI 패키지 생성과 감시 종료
 
@@ -712,6 +713,25 @@ macOS ARM64에서 각각 별도 프로젝트에 설치했습니다. TypeScript 5
 - Linux Node 24에서 TypeScript 5.3.3 업그레이드 예제, 로컬 레지스트리 재시도 7건과 Chrome 데모도 통과했습니다. Chrome은 모듈 13개를 읽고 두 계약을 재실행했습니다.
 - 별도 로컬 macOS ARM64에서도 세 Node 버전마다 TypeScript 5.3.3·6.0.3·7.0.2 검사와 193개 테스트가 통과했습니다. 두 패키지의 매니페스트를 제외한 파일 16개가 동일했습니다.
 - 실제 소비자 프로젝트의 GitHub Actions에서 npm v0.1.7과 위 커밋의 후보를 각각 테스트 프로젝트와 임시 웹 앱에 설치했습니다. 두 실행 모두 타입 검사, 정상 계약 5건, 필드 추가 허용, 이름 변경 5건 검출, 단건 재현과 Chrome 16건이 통과했습니다. 후보는 기존 Ky 파서에서 두 항목의 누락 진단을 함께 확인했습니다.
+
+## v0.1.8 게시본 설치 검증
+
+2026-12-26에 [PR #10](https://github.com/IMHOJEONG/http-json-contract/pull/10)을 `main`에 머지했습니다. [머지 커밋 8906e22](https://github.com/IMHOJEONG/http-json-contract/commit/8906e22fd5f754415e19a5c10e3744bc663fee08)과 [PR 최종 커밋 dd991e6](https://github.com/IMHOJEONG/http-json-contract/commit/dd991e69c2ee19c0d2fc209edee951640a1c46a1)의 Git 트리가 일치했습니다. 이전에 검증한 두 tarball과 비교해 패키지 안에서는 README의 설치 안내만 바뀌었습니다.
+
+[머지 커밋 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51913808908)에서 Linux·macOS·Windows와 Node.js 22.18.0·24.22.1·26.8.1의 9개 조합이 각각 TypeScript 6.0.3·7.0.2 검사와 실제 Rust 서버를 포함한 테스트 193개를 통과했습니다. macOS Node 24·26은 GitHub 실행기 부족으로 시작 전에 취소돼 같은 커밋에서 두 작업만 다시 실행했습니다. Linux Node 24에서는 TypeScript 5.3.3 업그레이드 검사, 레지스트리 테스트 7건과 Chrome 데모도 통과했습니다.
+
+[GitHub Packages 게시](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916238184/job/160512692773)에서 `@imhojeong/http-json-contract@0.1.8`의 SHA-1이 검증한 파일과 일치했습니다. 새 프로젝트에 설치하고 ESM으로 불러왔습니다.
+
+2026-12-26 16:52 KST에 [공개 npm 레지스트리](https://registry.npmjs.org/http-json-contract/0.1.8)에 v0.1.8이 등록됐습니다. `latest` 태그가 `0.1.8`을 가리키고 SHA-1과 SHA-512가 검증한 파일과 일치했습니다. macOS의 별도 프로젝트에 [npm 게시본](https://www.npmjs.com/package/http-json-contract/v/0.1.8)을 설치해 Node.js 24.22.1에서 TypeScript 6.0.3·7.0.2, TypeScript 5.3.3 업그레이드 예제, 실제 Rust 서버 테스트 193개가 통과했습니다. 실패·취소·생략은 모두 0건입니다.
+
+[게시본 검증 워크플로](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825)는 [설치 스크립트](../examples/rust/run.sh)로 레지스트리마다 별도 소비자 프로젝트를 만듭니다. npm 잠금 파일에서 버전과 다운로드 출처를 확인한 다음 DOM 타입 없이 타입 검사를 실행하고 서로 다른 포트에 Rust v1·v2 서버를 띄웁니다.
+
+| 레지스트리에서 설치한 패키지 | TypeScript | Rust 서버 테스트 | 실패 · 취소 · 생략 |
+| --- | --- | --- | --- |
+| [npm](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825/job/160518514591) · `http-json-contract@0.1.8` | 6.0.3 · 7.0.2 통과 | 193/193 | 0 · 0 · 0 |
+| [GitHub Packages](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825/job/160513104365) · `@imhojeong/http-json-contract@0.1.8` | 6.0.3 · 7.0.2 통과 | 193/193 | 0 · 0 · 0 |
+
+[첫 npm 설치 검사](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825/job/160513104779)는 게시용 2단계 인증 대기 중 시작됐습니다. 정확한 버전 조회가 120초 동안 E404를 반환해 설치 전에 종료됐습니다. 새 인증 링크로 승인을 마친 뒤 공개 레지스트리에서 버전과 무결성을 확인하고 같은 머지 커밋의 npm 작업만 다시 실행했습니다.
 
 ## 갱신 방법
 

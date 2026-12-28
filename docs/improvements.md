@@ -2,7 +2,7 @@
 
 Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.8](https://www.npmjs.com/package/http-json-contract/v/0.1.8)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.8 PR](https://github.com/IMHOJEONG/http-json-contract/pull/10)
 
-현재 로컬 후보는 [v0.1.9](#v019-로컬-후보-검증)입니다. 게시 버전과 후보 검증을 구분합니다.
+[v0.1.9 후보의 PR 검증 결과](#v019-pr-검증)에는 운영체제별 CI와 PowerShell 단건 재현 결과가 있습니다.
 
 ## 게시된 개선
 
@@ -770,9 +770,23 @@ macOS ARM64에서 두 로컬 tarball을 [설치 스크립트](../examples/rust/r
 - `inside-next`의 `dev` 스냅샷 `f03a0db`를 임시 폴더에 복사하고 후보 버전 확인값만 바꿨습니다. 소비자와 웹 앱에 로컬 npm tarball을 설치해 실제 PostgreSQL·Rust·Next.js 프로덕션 빌드에서 확인했습니다. TypeScript 5.9.3·7.0.2, 목록 검사 10건, 웹 테스트 13건, 정상 `/api/todos` 5건, Chrome 인증·체크박스 16건이 통과했습니다. 기존 Ky 파서에서 필드 추가를 허용하고 `completed → is_completed` 변경으로 5건 모두 실패하는 것을 확인했습니다. 단건 재현은 지정한 1건만 실패했습니다.
 - [브라우저 데모](../scripts/browser-demo.test.mjs)는 Chrome 160에서 모듈 14개를 불러와 재실행과 실패 시나리오 7개를 확인했습니다. ID 중복은 `todos[1].id`와 첫 항목의 관계까지 확인합니다. [로컬 레지스트리 검사](../scripts/wait-for-published-version.test.mjs) 7건도 통과했습니다.
 
+## v0.1.9 PR 검증
+
+2026-12-28 KST에 [PR #12](https://github.com/IMHOJEONG/http-json-contract/pull/12)의 [구현 커밋 0fca676](https://github.com/IMHOJEONG/http-json-contract/commit/0fca6762a4932bb918358b4fa78b2affa67f6f9c)에서 [GitHub Actions 9개 조합](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499)을 확인했습니다. 각 작업에서 설치본 타입 검사가 DOM 타입 없이 TypeScript 6.0.3과 7.0.2로 통과했습니다. 서로 다른 포트의 Rust v1·v2 서버를 사용했고 CLI와 단위 검사를 포함한 212건이 모두 통과했습니다. 테스트 실패·취소·생략은 각 0건입니다.
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471541) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471415) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471536) |
+| macOS | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471514) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471512) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471641) |
+| Linux (Ubuntu) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471519) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471761) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52200033499/job/161419471222) |
+
+- [단건 재현 검사](../examples/rust/consumer/cli.test.ts)는 CLI가 출력한 명령을 고정된 기대 문자열과 먼저 대조합니다. Windows 세 조합에서 PowerShell(`pwsh`)로 해당 명령에 `--format=json`을 붙여 실행했습니다. 공백·작은따옴표가 있는 파일명과 `-Todo's $HOME & 한글` 이름을 그대로 전달했고 출력에 민감한 요청 값은 없었습니다.
+- 정상 검사와 실패 검사가 함께 있는 파일에서 지정한 한 건만 실행했습니다. 종료 코드 1, `passed: 0`, `failed: 1`, `waiting: 0`, `assertion` 단계의 `RESPONSE_ASSERTION_FAILED`를 확인해야 재현 검사가 통과합니다. Linux와 macOS에서도 같은 방식으로 `/bin/sh` 실행을 확인했습니다.
+- Linux Node 24에서 TypeScript 5.3.3 업그레이드 예제, 레지스트리 재시도 7건과 Chrome 데모 재실행도 통과했습니다.
+
 ### 남은 검증과 범위
 
-- 미푸시·미병합·미게시 상태입니다. 이 후보의 원격 Actions 9개 조합, Windows PowerShell 실행, 실제 Actions 요약 표시와 레지스트리 게시본 설치는 검증하지 않았습니다.
+- 미병합·미게시 상태입니다. 새 `--summary github`의 파일 출력은 검사했으며 Actions 화면 렌더링과 레지스트리 게시본 설치는 아직 확인하지 않았습니다.
 - 직전 통과 비교는 단건 감시 프로세스 안에서만 동작합니다. 종료 후 기준값을 복구하거나 응답 원문을 저장하지 않습니다. 여러 소비자는 기존 `runContractMatrix`와 `createContractReport`로 명시한 조합을 평가합니다.
 
 ## 갱신 방법

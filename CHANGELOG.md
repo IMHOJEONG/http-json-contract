@@ -1,11 +1,11 @@
 # 변경 이력
 
-## v0.1.9 (로컬 후보, 미게시)
+## v0.1.9 (미게시)
 
 - 동기 파서가 제한 시간 이후 반환하거나 예외를 던져도 `TIMEOUT`으로 기록합니다. 동적 단언을 한 번만 읽고 CLI에서 다른 검사가 공유 요청 헤더·JSON을 바꾸는 경우를 차단합니다. 복원한 헤더 오류에 잘못된 항목이 있어도 정상 항목을 보존합니다.
 - `defineContracts`, `validateContractScenario`, `expectContractArray`, `expectContractObject`, `getContractIssues`를 추가했습니다. 기존 오류 코드와 기본 CLI JSON v1을 유지합니다.
 - 로컬 감시의 직전 통과 비교, 단건 재현 명령, 설정 검사, 회차 시간 제한, 첫 실패 중단, 실패 목록 재실행, GitHub Actions 요약을 지원합니다.
-- Rust 직렬화와 소비자별 호환성 사례, Chrome 데모의 ID 중복 검사를 추가했습니다. [사용법](README.md#목록-검사와-직전-통과-비교-v019-후보) · [검증 이력](docs/improvements.md#v019-로컬-후보-검증)
+- Rust 직렬화와 소비자별 호환성 사례, Chrome 데모의 ID 중복 검사를 추가했습니다. [사용법](README.md#목록-검사와-직전-통과-비교-v019-후보) · [로컬 검증](docs/improvements.md#v019-로컬-후보-검증) · [PR 검증](docs/improvements.md#v019-pr-검증)
 
 ## v0.1.8 (2026-12-26)
 

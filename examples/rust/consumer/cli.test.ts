@@ -255,3 +255,198 @@ test("CLI awaits returned work and distinguishes worker exit from a module load 
   assert.equal(exit.code, 1);
   assert.equal(exit.report.error, "EXECUTION_INCOMPLETE");
 });
+
+test("CLI isolates shared headers and nested JSON before earlier checks can mutate them", (t) => {
+  const cwd = fixture(t, `
+import { createJsonContractClient } from "http-json-contract";
+globalThis.fetch = async request => Response.json({
+  ok: request.method === "POST" ? (await request.json()).nested.flag : request.headers.get("x-mode") === "on"
+});
+const client = createJsonContractClient({baseUrl:"http://localhost"});
+const request = {path:"/",expectedStatus:200};
+const headers = new Headers({"x-mode":"off"});
+const data = {nested:{flag:false}};
+const json = {toJSON(){return data}};
+const common = {client,request,body:"json",parse:JSON.parse,assertResponse({ok}){if(!ok)throw Error()}};
+export default [
+  {...common,name:"Setup",assertResponse(){ headers.set("x-mode","on");data.nested.flag=true; }},
+  {...common,name:"Headers",request:{...request,headers}},
+  {...common,name:"Body",request:{...request,method:"POST",json}},
+];`);
+  const all = run(cwd, "run");
+  assert.equal(all.code, 1);
+  assert.deepEqual(all.report.summary, { passed: 1, failed: 2, waiting: 0 });
+  for (const row of all.report.results.slice(1)) {
+    assert.deepEqual(run(cwd, "run", "--name", row.name).report.results, [row]);
+  }
+});
+
+test("validate checks the entire selection without dispatching, even for invalid request bodies", t => {
+  const cwd = fixture(t, config.replace('console.log("private-debug");', 'globalThis.fetch = () => { process.exit(1); };'));
+  assert.deepEqual(run(cwd, "run", "--validate").report.names, ["Normal", "Todo 완료 상태"]);
+  for (const source of [
+    config.replace('expectedStatus: 200', 'expectedStatus: 101'),
+    config.replace('"/preferences"', '"//other.invalid"'),
+    config.replace('"/preferences"', '"/preferences", json: 1n, method: "POST"'),
+    config.replace('"/preferences"', '"/preferences", headers: { "bad header": "x" }'),
+    config.replace('name: "Hidden"', 'name: "Open"'),
+  ]) assert.equal(run(fixture(t, source), "run", "--validate").report.error, "INVALID_SCENARIO");
+});
+
+test("failed-only replays exactly matching names and rejects stale, contradictory or empty reports", t => {
+  const cwd = fixture(t);
+  const { report } = run(cwd, "run");
+  const path = join(cwd, "last failed.json");
+  const retry = () => run(cwd, "run", "--only-failed", path);
+  writeFileSync(path, JSON.stringify(report));
+  const result = retry();
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.report.results, [report.results[1]]);
+  for (const changed of [
+    { ...report, version: 2 }, { ...report, ok: true }, { ...report, results: [] },
+    { ...report, results: [report.results[1], report.results[1]] },
+    { ...report, results: [report.results[0], { name: "Removed", status: "failed" }] },
+  ]) {
+    writeFileSync(path, JSON.stringify(changed));
+    assert.equal(retry().code, 2);
+  }
+  writeFileSync(path, "private-invalid");
+  assert.equal(retry().code, 2);
+});
+
+test("fail-fast stops after the first failure and GitHub summaries escape labels without raw payloads", t => {
+  const cwd = fixture(t, config.replace("Todo 완료 상태", "A | <Todo>").replace("];",
+    ', { ...common, name: "Later", request: { path: "/preferences", expectedStatus: 200 } }];'));
+  const path = join(cwd, "summary.md");
+  const result = spawnSync(process.execPath, [cli, "run", "--format=json", "--fail-fast", "--summary=github"],
+    { cwd, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: path } });
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).results.length, 2);
+  assert.equal(run(cwd, "run").report.results.length, 3);
+  const summary = readFileSync(path, "utf8");
+  assert.match(summary, /A &#124; &#60;Todo&#62; .*assertion .*RESPONSE_ASSERTION_FAILED/);
+  assert.doesNotMatch(summary, /Later|<Todo>|private-|report-fixture|schema-log/);
+});
+
+test("worker timeout covers synchronous module initialization and does not change default exit codes", t => {
+  const cwd = fixture(t, "while (true) {} export default [];");
+  const timed = run(cwd, "run", "--timeout=300");
+  assert.equal(timed.code, 1);
+  assert.equal(timed.report.error, "EXECUTION_TIMEOUT");
+  for (const args of [["run", "--timeout=0"], ["watch", "--compare-last-pass"], ["watch", "--fail-fast"],
+    ["run", "--only-failed=x", "--name=y"], ["run", "--validate", "--summary=github"]]) {
+    assert.equal(run(cwd, ...args).code, 2);
+  }
+});
+
+test("copyable commands quote shell metacharacters in both file and name", t => {
+  const cwd = fixture(t);
+  const file = "my team's file.mjs";
+  const label = "-Todo's $HOME & 한글";
+  writeFileSync(join(cwd, file), config.replace("Todo 완료 상태", label));
+  for (const shell of ["posix", "powershell"]) {
+    const result = spawnSync(process.execPath, [cli, "run", "--file", file, "--shell", shell], { cwd, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    const quote = (value: string) => "'" + value.replaceAll("'", shell === "posix" ? "'\\''" : "''") + "'";
+    const expected = "npx http-json-contract run --file=" + quote(file) + " --name=" + quote(label);
+    const commands = result.stdout.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith("npx "));
+    // Run only the exact command generated for these fixed, local test inputs.
+    assert.deepEqual(commands, [expected]);
+    assert.doesNotMatch(result.stdout, /private-|report-fixture/);
+    if (shell !== (process.platform === "win32" ? "powershell" : "posix")) continue;
+
+    const command = commands[0] + " --format=json";
+    const options = { cwd, encoding: "utf8" as const, timeout: 30000,
+      env: { ...process.env, npm_config_offline: "true", npm_config_yes: "false" } };
+    const replay = shell === "powershell"
+      ? spawnSync("pwsh", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+          "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + command + "; exit $LASTEXITCODE"], options)
+      : spawnSync("/bin/sh", ["-c", command], options);
+    assert.ifError(replay.error);
+    assert.doesNotMatch(replay.stdout + replay.stderr, /private-|schema-log-body-fixture|report-fixture/);
+    assert.equal(replay.status, 1, replay.stderr);
+    assert.ok(replay.stdout.trim(), replay.stderr);
+    const report = JSON.parse(replay.stdout);
+    assert.deepEqual(report.summary, { passed: 0, failed: 1, waiting: 0 });
+    assert.deepEqual(report.results.map((row: { name: string }) => row.name), [label]);
+    assert.equal(report.results[0].phase, "assertion");
+    assert.equal(report.results[0].failure.code, "RESPONSE_ASSERTION_FAILED");
+    t.diagnostic(shell + " replay verified exactly one assertion failure (exit 1)");
+  }
+});
+
+test("watch comparison retains false across waiting and failed runs without leaking strings", { timeout: 30000 }, async t => {
+  let child: ChildProcessWithoutNullStreams | undefined;
+  t.after(async () => {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await once(child, "exit");
+    }
+  });
+  const cwd = fixture(t);
+  function update(value: boolean | string | null) {
+    writeFileSync(join(cwd, "contract.mjs"), `
+      import { createJsonContractClient, expectContract } from "http-json-contract";
+      const client = createJsonContractClient({ baseUrl: process.env.API_BASE_URL });
+      export default [{ name: "Toggle", body: "json", request: { path: "/preferences", expectedStatus: 200 },
+        client, parse: () => ({ completed: ` + JSON.stringify(value) + ` }), watchValue: data => data.completed,
+        assertResponse(data) { expectContract(data.completed).toBeBoolean(); } }];`);
+  }
+  update(false);
+  const path = join(cwd, "contract.mjs");
+  const saved = readFileSync(path, "utf8");
+  child = spawn(process.execPath, [cli, "watch", "--name=Toggle", "--compare-last-pass", "--interval=150", "--format=json"], { cwd });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  async function next(status: string, lastPass: boolean, current: unknown) {
+    const line = await lines.next();
+    assert.equal(line.done, false);
+    assert.doesNotMatch(line.value, /private-/);
+    const report = JSON.parse(line.value);
+    assert.equal(report.results[0].status, status);
+    assert.deepEqual(report.comparison, { lastPass, current });
+  }
+  await next("passed", false, false);
+  writeFileSync(path, saved.replace("const client", 'globalThis.fetch = async () => { throw Error("private-net") }; const client'));
+  await next("waiting", false, "unavailable");
+  update("private-value");
+  await next("failed", false, "string");
+  update(null);
+  await next("failed", false, "null");
+  update(true);
+  await next("passed", true, true);
+});
+
+test("collection text shows allowed row diagnostics without widening default JSON v1", t => {
+  const cwd = fixture(t, `
+    import { createJsonContractClient, expectContractArray, expectContractObject } from "http-json-contract";
+    export default [{ name: "Rows", client: createJsonContractClient({ baseUrl: process.env.API_BASE_URL }),
+      body: "json", request: { path: "/todos/schema/report-fixture?trace=private-query", expectedStatus: 200 },
+      report: { allowedFieldPaths: ["[*].completed"] }, parse: JSON.parse,
+      assertResponse(data) { expectContractArray(data.todos).each(row => expectContractObject(row).boolean("completed")); }
+    }];`);
+  const text = spawnSync(process.execPath, [cli, "run"], { cwd, encoding: "utf8" });
+  assert.equal(text.status, 1);
+  assert.match(text.stdout, /\[\*\]\.completed · TYPE_MISMATCH · expected boolean, received string/);
+  assert.doesNotMatch(text.stdout, /private-|schema-log-body-fixture|report-fixture/);
+  const { report } = run(cwd, "run");
+  assert.equal(report.version, 1);
+  assert.deepEqual(Object.keys(report.results[0]).sort(), ["failure", "name", "phase", "status"]);
+  assert.doesNotMatch(JSON.stringify(report), /issues|comparison|observation/);
+});
+
+test("request snapshot serializes once, preserves explicit raw integers and classifies cyclic bodies", t => {
+  const source = `
+    import { createJsonContractClient } from "http-json-contract";
+    let calls = 0;
+    const exact = "18446744073709551615";
+    const json = { toJSON() { calls++; return { id: JSON.rawJSON ? JSON.rawJSON(exact) : exact }; } };
+    globalThis.fetch = async request => Response.json({ ok: calls === 1 && (await request.text()).includes(exact) });
+    export default [{ name: "Key", client: createJsonContractClient({ baseUrl: "http://localhost" }),
+      body: "json", request: { path: "/", method: "POST", expectedStatus: 200, json }, parse: JSON.parse,
+      assertResponse(data) { if (!data.ok) throw Error("private-id"); }
+    }];`;
+  assert.equal(run(fixture(t, source), "run").code, 0);
+  const cycle = fixture(t, source.replace("export default", "delete json.toJSON; json.self = json; export default"));
+  assert.equal(run(cycle, "run").report.results[0].failure.code, "INVALID_REQUEST");
+  assert.equal(run(cycle, "run", "--validate").code, 2);
+});

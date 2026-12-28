@@ -1,5 +1,5 @@
 import {
-  expectContract, formatContractFailure, runContractScenario, runContractScenarioWithOptions, JsonContractScenarioError, type JsonContractScenarioFailure,
+  defineContracts, expectContractArray, expectContractObject, expectContract, formatContractFailure, runContractScenario, runContractScenarioWithOptions, JsonContractScenarioError, type JsonContractScenarioFailure,
   type JsonContractScenario, type ContractConfigurationError, type JsonContractErrorCode, type JsonContractFailure, type JsonContractRequestClient, type RequiredContractPairFailure,
 } from "http-json-contract";
 
@@ -44,7 +44,7 @@ export function assertParserInference(client: JsonContractRequestClient) {
   return runContractScenarioWithOptions({
     name: "Todo state", client, body: "json",
     request: { path: "/todos", expectedStatus: 200 },
-    parse: async (raw): Promise<{ completed: boolean }> => JSON.parse(raw),
+    parse: async (raw: string): Promise<{ completed: boolean }> => JSON.parse(raw),
     assertResponse: [{
       name: "Checkbox",
       check(todo) {
@@ -80,4 +80,35 @@ export const previousFailureKeys = {
 export function restoreLegacyFailure(failure: PreviousAssertion) {
   const extended = { ...failure, assertionFailures: 1, diagnostic: "checkbox" };
   return new JsonContractScenarioError(extended);
+}
+
+export function typedContracts(client: JsonContractRequestClient) {
+  const parseTodos = (raw: string): { completed: boolean }[] => JSON.parse(raw);
+  return defineContracts([
+    {
+      name: "Todos", client, body: "json", request: { path: "/todos", expectedStatus: 200 },
+      parse: parseTodos,
+      assertResponse(rows) {
+        expectContractArray(rows).each(row => {
+          expectContractObject(row).boolean("completed");
+          const done: boolean = row.completed;
+          // @ts-expect-error The parser does not return is_completed.
+          void row.is_completed;
+          void done;
+        });
+      },
+      watchValue: rows => rows[0]?.completed,
+    },
+    {
+      name: "Preference", client, body: "json", request: { path: "/preferences", expectedStatus: 200 },
+      parse: async (raw: string): Promise<{ locale: string }> => JSON.parse(raw),
+      assertResponse(data) {
+        const locale: string = data.locale;
+        // @ts-expect-error The second parser returns a different shape.
+        void data.completed;
+        void locale;
+      },
+    },
+    { name: "Empty", client, body: "empty", request: { path: "/empty", expectedStatus: 204 } },
+  ]);
 }

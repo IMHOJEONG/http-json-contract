@@ -2,6 +2,8 @@
 
 Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.8](https://www.npmjs.com/package/http-json-contract/v/0.1.8)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.8 PR](https://github.com/IMHOJEONG/http-json-contract/pull/10)
 
+현재 로컬 후보는 [v0.1.9](#v019-로컬-후보-검증)입니다. 게시 버전과 후보 검증을 구분합니다.
+
 ## 게시된 개선
 
 | 버전 | 개선 내용 |
@@ -732,6 +734,46 @@ macOS ARM64에서 각각 별도 프로젝트에 설치했습니다. TypeScript 5
 | [GitHub Packages](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825/job/160513104365) · `@imhojeong/http-json-contract@0.1.8` | 6.0.3 · 7.0.2 통과 | 193/193 | 0 · 0 · 0 |
 
 [첫 npm 설치 검사](https://github.com/IMHOJEONG/http-json-contract/actions/runs/51916369825/job/160513104779)는 게시용 2단계 인증 대기 중 시작됐습니다. 정확한 버전 조회가 120초 동안 E404를 반환해 설치 전에 종료됐습니다. 새 인증 링크로 승인을 마친 뒤 공개 레지스트리에서 버전과 무결성을 확인하고 같은 머지 커밋의 npm 작업만 다시 실행했습니다.
+
+## v0.1.9 로컬 후보 검증
+
+2026-12-28 KST에 `f375d45` 기반 로컬 브랜치 `codex/v0.1.9-contract-checks`의 작업 트리를 검사했습니다. [사용법](../README.md#목록-검사와-직전-통과-비교-v019-후보) · [변경 이력](../CHANGELOG.md)
+
+### 우선순위별 변경
+
+| 순서 | 놓치던 사례 | 판정과 회귀 근거 |
+| --- | --- | --- |
+| P0 | 접근자가 호출될 때마다 단언이나 검사 함수를 바꿔 필수 검사가 생략됨 | [시나리오 준비](../src/index.ts)에서 한 번 읽은 값으로 검증과 실행을 진행합니다. 단언과 이름 있는 검사의 접근자 호출 수가 각각 한 번이며 실패를 검출했습니다. |
+| P0 | 동기 파서가 이벤트 루프를 점유하면 제한을 넘겨 반환하거나 예외를 던져도 타이머가 늦게 실행됨 | 파서가 제어권을 돌려준 시점에 취소와 경과 시간을 확인합니다. 두 경우 모두 `TIMEOUT`, `parser`, HTTP 200을 확인했습니다. 라이브러리만으로 실행 중인 동기 코드를 강제 중단하지는 않습니다. |
+| P0 | 복원한 헤더 목록의 null·접근자·잘못된 코드나 이름 때문에 원래 실패가 사라짐 | [오류 복원 검사](../examples/rust/consumer/guardrails.test.ts)에서 유효한 형제 항목만 보존하고 접근자를 실행하지 않았습니다. |
+| P0 | 앞선 검사가 뒤 요청의 공유 헤더나 중첩 JSON을 고쳐 전체 실행과 단건 결과가 달라짐 | [CLI 실행기](../bin/execute.mjs)가 선택한 요청을 첫 호출 전에 복사합니다. `toJSON` 1회 호출, 순환 본문 `INVALID_REQUEST`, 지원 엔진의 `JSON.rawJSON` 큰 정수 보존도 검사했습니다. |
+| P1 | 단일 필드 검사로는 빈 목록, 잘못된 행과 ID 중복을 함께 파악하기 어려움 | [목록·객체 검사](../src/collections.ts)에서 중복의 첫 인덱스, 누락·null·빈 문자열, 희소 배열, 안전 정수 범위, 비동기 콜백 거부, 진단 상한을 검사했습니다. `getContractIssues`가 허용 경로만 반환하며 ID 값은 복사하지 않습니다. |
+| P1 | 여러 파서의 타입이 섞이거나 서버 대기 중 직전 정상 체크 상태를 잃음 | [타입 예제](../examples/rust/consumer/upgrade-types.ts)에서 동기·비동기·빈 응답을 함께 선언하고 다른 파서의 필드 접근을 거부했습니다. [감시 검사](../examples/rust/consumer/cli.test.ts)에서 `false → 대기 → 문자열 → null → true` 동안 통과한 boolean만 갱신했습니다. |
+| P1 | 파일명과 검사 이름에 공백·따옴표·한글이 포함되면 복사한 단건 명령이 깨짐 | [재현 명령](../bin/report.mjs)은 POSIX와 PowerShell 문자열을 각각 검사했습니다. POSIX 셸에서는 생성된 명령을 직접 실행해 대상 한 건만 실패했습니다. |
+| P2 | 잘못된 설정, 멈춘 모듈 로딩, 실패 재실행 범위와 CI 요약 불명확 | `run --validate`, `--timeout`, `--fail-fast`, `--only-failed FILE`, `--summary github`를 선택적으로 적용합니다. 무한 루프를 종료하고 중복·빈 목록·사라진 이름·잘못된 보고서를 거부했습니다. 로컬 요약 파일에 단계와 코드만 남기고 이름에 포함된 표·HTML 문자를 이스케이프했습니다. |
+| P2 | Rust 직렬화 규칙이나 소비자에 따라 같은 변경의 영향이 다름 | [Rust 예제](../examples/rust/src/main.rs)에서 `rename_all`, `flatten`, enum, 생략과 null, `u64::MAX` 문자열을 확인했습니다. [두 소비자 × 두 변경](../examples/rust/consumer/collections.test.ts) 중 필드 추가는 모두 통과했고 이름 변경은 체크박스에서만 실패했습니다. |
+
+v0.1.8 설치본에서 P0 재현 5건이 모두 실패했습니다. 수정 후 같은 5건이 모두 통과했습니다. 동기 파서의 지연 반환과 지연 예외는 별도 사례로 셌습니다.
+
+### 설치와 하위 호환성
+
+macOS ARM64에서 두 로컬 tarball을 [설치 스크립트](../examples/rust/run.sh)로 매번 새 프로젝트에 설치했습니다. 두 패키지의 매니페스트를 제외한 19개 파일이 동일했습니다. 6회 모두 실제 Rust 서버 두 개를 실행했으며 실패·취소·생략은 0건입니다. 212건에는 CLI와 단위 검사도 포함됩니다.
+
+| 로컬 설치본 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| `http-json-contract@0.1.9` | 212/212 | 212/212 | 212/212 |
+| `@imhojeong/http-json-contract@0.1.9` | 212/212 | 212/212 | 212/212 |
+
+- 모든 조합에서 DOM 타입 없이 TypeScript 6.0.3·7.0.2 검사를 통과했고, TypeScript 5.3.3의 DOM 기반 업그레이드 검사도 통과했습니다. 두 패키지의 최종 타입 예제는 5.3.3·5.9.3·6.0.3·7.0.2에서 따로 재확인했습니다.
+- v0.1.8의 런타임 내보내기 16개를 유지하고 5개를 추가했습니다. 기존 시나리오와 오류 타입의 키, 첫 실패 기본값, CLI 기본 JSON v1과 종료 코드 0·1·2를 유지합니다. 추가 진단은 메모리에서 읽습니다.
+- Node 24.22.1에서 v0.1.8(`f375d45`)과 v0.1.7(`e81646a`)의 서버와 소비자를 각각 복원했습니다. 임시 매니페스트의 설치 기대 버전만 바꾸고 기존 검사 코드를 그대로 실행해 193/193, 158/158이 통과했습니다.
+- `inside-next`의 `dev` 스냅샷 `f03a0db`를 임시 폴더에 복사하고 후보 버전 확인값만 바꿨습니다. 소비자와 웹 앱에 로컬 npm tarball을 설치해 실제 PostgreSQL·Rust·Next.js 프로덕션 빌드에서 확인했습니다. TypeScript 5.9.3·7.0.2, 목록 검사 10건, 웹 테스트 13건, 정상 `/api/todos` 5건, Chrome 인증·체크박스 16건이 통과했습니다. 기존 Ky 파서에서 필드 추가를 허용하고 `completed → is_completed` 변경으로 5건 모두 실패하는 것을 확인했습니다. 단건 재현은 지정한 1건만 실패했습니다.
+- [브라우저 데모](../scripts/browser-demo.test.mjs)는 Chrome 160에서 모듈 14개를 불러와 재실행과 실패 시나리오 7개를 확인했습니다. ID 중복은 `todos[1].id`와 첫 항목의 관계까지 확인합니다. [로컬 레지스트리 검사](../scripts/wait-for-published-version.test.mjs) 7건도 통과했습니다.
+
+### 남은 검증과 범위
+
+- 미푸시·미병합·미게시 상태입니다. 이 후보의 원격 Actions 9개 조합, Windows PowerShell 실행, 실제 Actions 요약 표시와 레지스트리 게시본 설치는 검증하지 않았습니다.
+- 직전 통과 비교는 단건 감시 프로세스 안에서만 동작합니다. 종료 후 기준값을 복구하거나 응답 원문을 저장하지 않습니다. 여러 소비자는 기존 `runContractMatrix`와 `createContractReport`로 명시한 조합을 평가합니다.
 
 ## 갱신 방법
 

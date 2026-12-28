@@ -1,8 +1,8 @@
 # http-json-contract 개선 이력과 다음 작업
 
-Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. 최신 게시 버전은 [v0.1.8](https://www.npmjs.com/package/http-json-contract/v/0.1.8)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.8 PR](https://github.com/IMHOJEONG/http-json-contract/pull/10)
+Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. npm 최신 게시 버전은 [v0.1.9](https://www.npmjs.com/package/http-json-contract/v/0.1.9)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.9 PR](https://github.com/IMHOJEONG/http-json-contract/pull/12)
 
-[v0.1.9 후보의 PR 검증 결과](#v019-pr-검증)에는 운영체제별 CI와 PowerShell 단건 재현 결과가 있습니다.
+[v0.1.9 게시 및 설치 검증](#v019-게시본-설치-검증) · [PR과 PowerShell 단건 재현 검증](#v019-pr-검증)
 
 ## 게시된 개선
 
@@ -16,6 +16,7 @@ Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약�
 | `v0.1.6` | 요청 시나리오의 응답 헤더 검사, 필수 배포 조합의 결과 검증, 호출자 신호로 비동기 파서 대기 취소를 추가했습니다. [변경 상세](#v016-후속-개선과-회귀-검증) · [게시본 검증](#v016-게시본-설치-검증) |
 | `v0.1.7` | 파싱 결과에 이름 있는 단언을 실행하고, 실패한 단계와 서버·소비자 조합을 보고합니다. 단계나 조합 검사가 `false`를 반환하면 실패로 판정합니다. [변경 상세](../CHANGELOG.md) · [게시본 검증](#v017-게시본-설치-검증) |
 | `v0.1.8` | CLI로 단건 실행과 감시를 지원합니다. `runContractScenarioWithOptions`로 여러 단언 실패를 수집하고 `getAssertionDetails`로 기대값과 실제값을 확인합니다. [사용법](../README.md#여러-단언과-기대값-진단-v018) · [게시본 검증](#v018-게시본-설치-검증) |
+| `v0.1.9` | 배열·객체의 누락 필드와 중복 ID를 확인하고, 감시 중 직전 통과값을 비교합니다. CLI에서 실패한 검사만 재실행할 수 있습니다. [사용법](../README.md#목록-검사와-직전-통과-비교-v019) · [게시본 검증](#v019-게시본-설치-검증) |
 
 GitHub Packages용 스코프 패키지는 별도 게시 워크플로에서 만듭니다. [게시 워크플로](../.github/workflows/publish-github-packages.yml)
 
@@ -737,7 +738,7 @@ macOS ARM64에서 각각 별도 프로젝트에 설치했습니다. TypeScript 5
 
 ## v0.1.9 로컬 후보 검증
 
-2026-12-28 KST에 `f375d45` 기반 로컬 브랜치 `codex/v0.1.9-contract-checks`의 작업 트리를 검사했습니다. [사용법](../README.md#목록-검사와-직전-통과-비교-v019-후보) · [변경 이력](../CHANGELOG.md)
+2026-12-28 KST에 `f375d45` 기반 로컬 브랜치 `codex/v0.1.9-contract-checks`의 작업 트리를 검사했습니다. [사용법](../README.md#목록-검사와-직전-통과-비교-v019) · [변경 이력](../CHANGELOG.md)
 
 ### 우선순위별 변경
 
@@ -790,9 +791,36 @@ macOS ARM64에서 두 로컬 tarball을 [설치 스크립트](../examples/rust/r
 
 [회귀 테스트](../examples/rust/consumer/scenario.test.ts)에서만 단언 제한을 100ms로 설정하고 파서가 그 두 배를 기다리게 했습니다. 파싱 완료 후 단언 실행까지 순서대로 기록해 단언을 건너뛰면 실패합니다. 라이브러리의 시간 제한 동작은 유지했습니다. 로컬 macOS Node 26.8.1과 실제 Rust 서버에서 해당 검사 10회와 전체 212건이 통과했습니다. 임시 설치본에서만 단언 제한을 파싱 전부터 계산하게 바꾼 대조 실험은 예상대로 `assertion` 단계에서 `TIMEOUT`으로 실패했습니다.
 
-### 남은 검증과 범위
+## v0.1.9 게시본 설치 검증
 
-- 미병합·미게시 상태입니다. 새 `--summary github`의 파일 출력은 검사했으며 Actions 화면 렌더링과 레지스트리 게시본 설치는 아직 확인하지 않았습니다.
+2026-12-28 KST에 [PR #12](https://github.com/IMHOJEONG/http-json-contract/pull/12)를 `main`에 머지했습니다. [머지 커밋 b3b5bbc](https://github.com/IMHOJEONG/http-json-contract/commit/b3b5bbc1e731649f247cab16502896db0383996d)과 [PR 최종 커밋 173e99a](https://github.com/IMHOJEONG/http-json-contract/commit/173e99a45b09311a09321f63284bafddb1c8ce5d)의 파일이 일치했습니다.
+
+[머지 커밋 CI](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022) 9개 조합에서 DOM 타입 없이 TypeScript 6.0.3·7.0.2로 설치본을 검사했습니다. 각 조합에서 Rust v1·v2 서버를 실행했고 CLI와 단위 검사를 포함해 212건이 통과했습니다. 실패·취소·생략은 모두 0건입니다. Windows 세 조합은 PowerShell로 의도한 실패 한 건만 재현했습니다. Linux Node 24에서는 TypeScript 5.3.3 업그레이드 예제, 레지스트리 검사 7건과 Chrome 데모도 통과했습니다.
+
+| 운영체제 | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- |
+| Windows | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374638) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374790) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374707) |
+| macOS | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374328) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374597) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374676) |
+| Linux (Ubuntu) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374776) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374655) | [212/212](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52279618022/job/161676374861) |
+
+[GitHub Packages 게시 작업](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52280670334/job/161679939277)에서 `@imhojeong/http-json-contract@0.1.9`를 게시하고 빈 프로젝트에 설치해 ESM 가져오기를 확인했습니다. 게시한 파일의 SHA-1이 머지 커밋으로 만든 로컬 파일과 일치했습니다.
+
+2026-12-28 20:27:25 KST에 [공개 npm 레지스트리](https://registry.npmjs.org/http-json-contract/0.1.9)에 `http-json-contract@0.1.9`가 등록됐습니다. `latest`가 `0.1.9`를 가리키고 정확한 버전과 `latest`의 SHA-1·SHA-512 모두 머지 커밋에서 만든 게시 파일과 일치했습니다.
+
+macOS Node.js 24.22.1에서 빈 npm 캐시와 별도 임시 프로젝트를 사용해 공개 레지스트리의 `http-json-contract@0.1.9`를 설치했습니다. 설치 직후 잠금 파일에서 버전과 출처를 확인했습니다. DOM 타입 없이 TypeScript 6.0.3·7.0.2 타입 검사와 TypeScript 5.3.3 업그레이드 예제가 통과했습니다. Rust v1·v2를 다른 포트에서 실행한 전체 검사 212건이 통과했고 실패·취소·생략은 모두 0건입니다.
+
+[게시본 검증 워크플로](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52281861971)에서 [설치 스크립트](../examples/rust/run.sh)로 레지스트리별 임시 프로젝트를 만듭니다. npm 잠금 파일의 버전과 다운로드 출처를 확인한 뒤 Ubuntu와 Node.js 24.22.1에서 타입 검사를 실행하고 서로 다른 포트에 Rust 서버 두 개를 띄웁니다.
+
+| 레지스트리에서 설치한 패키지 | TypeScript | Rust 서버 포함 전체 검사 | 실패 · 취소 · 생략 |
+| --- | --- | --- | --- |
+| [npm](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52281861971/job/161695747752) · `http-json-contract@0.1.9` | 6.0.3 · 7.0.2 통과 | 212/212 | 0 · 0 · 0 |
+| [GitHub Packages](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52281861971/job/161683852312) · `@imhojeong/http-json-contract@0.1.9` | 6.0.3 · 7.0.2 통과 | 212/212 | 0 · 0 · 0 |
+
+[첫 npm 설치 작업](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52281861971/job/161683852615)은 게시 인증 대기 중에 시작됐습니다. 정확한 버전 조회가 120초 동안 `E404`를 반환해 설치와 계약 검사 전에 종료됐습니다. CLI가 게시 성공을 알린 직후에도 한동안 같은 응답이 나왔습니다. 재게시 없이 공개 조회와 무결성을 확인한 뒤 같은 머지 커밋에서 npm 작업만 다시 실행했고, [두 레지스트리 검증이 모두 통과했습니다](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52281861971/attempts/2).
+
+### 검증 범위
+
+- 새 `--summary github`의 파일 출력은 검사했으며 Actions 화면 렌더링은 확인하지 않았습니다.
 - 직전 통과 비교는 단건 감시 프로세스 안에서만 동작합니다. 종료 후 기준값을 복구하거나 응답 원문을 저장하지 않습니다. 여러 소비자는 기존 `runContractMatrix`와 `createContractReport`로 명시한 조합을 평가합니다.
 
 ## 갱신 방법

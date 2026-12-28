@@ -18,10 +18,10 @@ npm install -D http-json-contract
 
 ### 로컬 감시와 단건 재현 CLI (v0.1.8)
 
-CLI는 v0.1.8부터 패키지에 포함됩니다. 기존 프로젝트에서 이번 버전으로 업그레이드하려면 다음 명령을 실행하세요.
+CLI는 v0.1.8부터 패키지에 포함됩니다. 기존 프로젝트에서 v0.1.9로 업그레이드하려면 다음 명령을 실행하세요.
 
 ```bash
-npm install -D --save-exact http-json-contract@0.1.8
+npm install -D --save-exact http-json-contract@0.1.9
 ```
 
 프로젝트의 `contract.mjs`에서 시나리오 배열을 기본 내보내기로 제공합니다. 아래 예제는 Rust 예제 서버의 응답에서 두 번째 Todo의 완료 상태를 검사합니다. `API_BASE_URL`에는 실행 중인 테스트 서버 주소를 지정하세요.
@@ -58,9 +58,9 @@ npx http-json-contract run --format json
 - CLI는 실행 전 단언 이름과 함수, 기대 헤더, 보고 경로 목록을 복사합니다. 콜백이 공유하는 변수는 직접 관리하세요. 비동기 검사는 `for (const todo of todos) await check(todo)`처럼 모두 기다리세요. `forEach(async ...)`는 완료를 기다리지 않습니다. CLI가 다음 이벤트 루프 차례까지 처리되지 않은 거절을 감지하면 `UNHANDLED_REJECTION`으로 종료합니다(코드 1). 반환하지 않은 작업이 더 늦게 실패하면 감지하지 못할 수 있습니다.
 - CLI는 기본적으로 URL과 필드 경로를 숨깁니다. 표시할 경로는 위 예제처럼 정적인 템플릿과 허용 목록으로 한정하세요. 시나리오·단언 이름에는 응답 값이나 비밀을 넣지 마세요.
 
-### 목록 검사와 직전 통과 비교 (v0.1.9 후보)
+### 목록 검사와 직전 통과 비교 (v0.1.9)
 
-아래 기능은 로컬 후보에 포함되어 있습니다. 기존 `contract.mjs` 배열도 계속 동작합니다. 예제의 `baseline`을 `duplicate-id`로 바꾸면 두 항목의 ID가 같아지고, `string-completed`로 바꾸면 두 번째 체크박스 값이 문자열로 바뀝니다.
+기존 `contract.mjs` 배열도 계속 동작합니다. 예제의 `baseline`을 `duplicate-id`로 바꾸면 두 항목의 ID가 같아지고, `string-completed`로 바꾸면 두 번째 체크박스 값이 문자열로 바뀝니다.
 
 ```js
 import {

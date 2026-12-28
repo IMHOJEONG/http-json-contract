@@ -784,6 +784,12 @@ macOS ARM64에서 두 로컬 tarball을 [설치 스크립트](../examples/rust/r
 - 정상 검사와 실패 검사가 함께 있는 파일에서 지정한 한 건만 실행했습니다. 종료 코드 1, `passed: 0`, `failed: 1`, `waiting: 0`, `assertion` 단계의 `RESPONSE_ASSERTION_FAILED`를 확인해야 재현 검사가 통과합니다. Linux와 macOS에서도 같은 방식으로 `/bin/sh` 실행을 확인했습니다.
 - Linux Node 24에서 TypeScript 5.3.3 업그레이드 예제, 레지스트리 재시도 7건과 Chrome 데모 재실행도 통과했습니다.
 
+### macOS 단언 시간 제한 회귀 검사 보강
+
+[문서 커밋 950f144의 첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52201588065/attempts/1)에서 GitHub 호스팅 macOS ARM64 러너가 배정되지 않아 세 작업이 시작 전에 취소됐습니다. [Node 26 재실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52201588065/job/161452707925)에서는 파서·단언 경계 검사가 HTTP 200 이후 `TIMEOUT`으로 실패해 211/212건이 통과했습니다. 기존 테스트는 25ms 파싱 후 단언을 1ms 안에 마쳐야 했습니다. 로그만으로 해당 1ms를 넘긴 직접 원인은 특정할 수 없습니다.
+
+[회귀 테스트](../examples/rust/consumer/scenario.test.ts)에서만 단언 제한을 100ms로 설정하고 파서가 그 두 배를 기다리게 했습니다. 파싱 완료 후 단언 실행까지 순서대로 기록해 단언을 건너뛰면 실패합니다. 라이브러리의 시간 제한 동작은 유지했습니다. 로컬 macOS Node 26.8.1과 실제 Rust 서버에서 해당 검사 10회와 전체 212건이 통과했습니다. 임시 설치본에서만 단언 제한을 파싱 전부터 계산하게 바꾼 대조 실험은 예상대로 `assertion` 단계에서 `TIMEOUT`으로 실패했습니다.
+
 ### 남은 검증과 범위
 
 - 미병합·미게시 상태입니다. 새 `--summary github`의 파일 출력은 검사했으며 Actions 화면 렌더링과 레지스트리 게시본 설치는 아직 확인하지 않았습니다.

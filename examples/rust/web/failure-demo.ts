@@ -1,4 +1,6 @@
 import {
+  expectContractArray,
+  getContractIssues,
   formatContractFailure,
   JsonContractError,
   JsonContractScenarioError,
@@ -13,7 +15,7 @@ interface FailureExample {
   title: string;
   expected: string;
   request: JsonContractRequest & { expectedStatus: number };
-  code: "UNEXPECTED_STATUS" | "UNEXPECTED_CONTENT_TYPE" | "PARSER_ERROR" | ContractResponseHeaderFailure["code"];
+  code: "RESPONSE_ASSERTION_FAILED" | "UNEXPECTED_STATUS" | "UNEXPECTED_CONTENT_TYPE" | "PARSER_ERROR" | ContractResponseHeaderFailure["code"];
   status: number;
   mediaType?: string;
   phase?: "json";
@@ -28,6 +30,13 @@ const expectedCacheHeaders = { "Cache-Control": "max-age=60", ETag: '"docs-v1"' 
 const expectedCacheDisplay = Object.entries(expectedCacheHeaders).map(([name, value]) => `${name}: ${value}`).join(" · ");
 
 const examples: Readonly<Record<string, FailureExample>> = {
+  duplicate: {
+    title: "목록 ID 중복",
+    expected: "HTTP 200 · 각 항목의 id가 고유함",
+    request: { path: "/todos/schema/duplicate-id", expectedStatus: 200 },
+    code: "RESPONSE_ASSERTION_FAILED",
+    status: 200,
+  },
   status: {
     title: "상태 코드 불일치",
     expected: "HTTP 200",
@@ -104,7 +113,13 @@ const parseJson = parseWithSchema({
 
 async function observe(api: JsonContractMetadataClient, example: FailureExample) {
   try {
-    if (example.headers) {
+    if (example.code === "RESPONSE_ASSERTION_FAILED") {
+      await runContractScenario({
+        name: example.title, client: api, request: example.request, body: "json",
+        parse: (raw): { todos: unknown[] } => JSON.parse(raw),
+        assertResponse(data) { expectContractArray(data.todos).nonEmpty().uniqueBy("id"); },
+      });
+    } else if (example.headers) {
       const scenario = {
         name: example.title,
         client: api,
@@ -146,6 +161,14 @@ async function observe(api: JsonContractMetadataClient, example: FailureExample)
       && headersMatch;
 
     switch (failure.code) {
+      case "RESPONSE_ASSERTION_FAILED": {
+        const [issue] = getContractIssues(error);
+        if (issue?.code !== "DUPLICATE_KEY" || issue.path !== "[1].id" || issue.duplicateOf !== 0) break;
+        return {
+          detected, code: failure.code, actual: http + " · todos[1].id 중복",
+          reason: "두 번째 항목이 첫 번째 항목과 같은 ID를 사용해 체크박스를 구분할 수 없습니다.",
+        };
+      }
       case "UNEXPECTED_STATUS":
         return { detected, code: failure.code, actual: http, reason: "서버가 계약과 다른 HTTP 상태 코드를 반환했습니다." };
       case "UNEXPECTED_CONTENT_TYPE":

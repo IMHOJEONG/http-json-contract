@@ -231,6 +231,39 @@ struct SchemaReportFixture {
     todos: [BTreeMap<&'static str, &'static str>; 2],
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TodoState {
+    InProgress,
+}
+
+#[derive(Serialize)]
+struct TodoMetadata {
+    state: TodoState,
+    note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireTodo {
+    todo_id: String,
+    #[serde(flatten)]
+    metadata: TodoMetadata,
+}
+
+async fn wire_todo() -> Json<WireTodo> {
+    Json(WireTodo {
+        todo_id: u64::MAX.to_string(),
+        metadata: TodoMetadata {
+            state: TodoState::InProgress,
+            note: None,
+            label: None,
+        },
+    })
+}
+
 async fn schema_todos(Path(example): Path<String>) -> Response {
     if example == "record-report-fixture" {
         return Json(SchemaReportFixture {
@@ -244,7 +277,7 @@ async fn schema_todos(Path(example): Path<String>) -> Response {
     }
 
     let (completed, is_completed, priority) = match example.as_str() {
-        "baseline" => (Some(Completion::Boolean(false)), None, None),
+        "baseline" | "duplicate-id" => (Some(Completion::Boolean(false)), None, None),
         "additive" => (Some(Completion::Boolean(false)), None, Some(0)),
         "renamed" => (None, Some(false), None),
         "string-completed" => (Some(Completion::Text("false")), None, None),
@@ -267,7 +300,7 @@ async fn schema_todos(Path(example): Path<String>) -> Response {
                 priority,
             },
             SchemaTodo {
-                id: 2,
+                id: if example == "duplicate-id" { 1 } else { 2 },
                 completed,
                 is_completed,
                 priority,
@@ -380,6 +413,7 @@ async fn main() -> std::io::Result<()> {
         .route("/health", get(|| async { "ok" }))
         .route("/todos", get(unavailable_todos))
         .route("/todos/{id}", get(authenticated_todo))
+        .route("/todos/wire", get(wire_todo))
         .route("/todos/schema/{example}", get(schema_todos))
         .route("/content-type/{example}", get(content_type_response))
         .route(

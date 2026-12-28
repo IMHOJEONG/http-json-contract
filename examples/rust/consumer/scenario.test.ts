@@ -187,20 +187,25 @@ for (const [interruption, lateCompletion] of [
 }
 
 test("starts the assertion timeout after the parser completes", { timeout: 5_000 }, async () => {
-  let parsed = false;
+  // Parsing must outlast the entire assertion budget. Leave room for CI scheduling
+  // inside the assertion, where even a synchronous check can be preempted.
+  const assertionTimeoutMs = 100;
+  const events: string[] = [];
   await runContractScenario({
     ...validScenario,
     async parse(body) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 25));
-      parsed = true;
-      return parsePreferences(body);
+      await new Promise<void>((resolve) => setTimeout(resolve, 2 * assertionTimeoutMs));
+      const preferences = parsePreferences(body);
+      events.push("parsed");
+      return preferences;
     },
-    assertionTimeoutMs: 1,
+    assertionTimeoutMs,
     assertResponse(data) {
-      assert.equal(parsed, true);
       assert.equal(data.emailNotifications, false);
+      events.push("asserted");
     },
   });
+  assert.deepEqual(events, ["parsed", "asserted"]);
 });
 
 test("an untyped predicate returning false cannot pass as a response assertion", async () => {

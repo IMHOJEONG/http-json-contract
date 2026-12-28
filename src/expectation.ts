@@ -34,7 +34,7 @@ export function summarizeDiagnostic(diagnostic: { code: unknown; expected: unkno
   }
 }
 
-function valueType(value: unknown): ActualType {
+export function valueType(value: unknown): ActualType {
   if (value === undefined) return "missing";
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";

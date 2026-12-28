@@ -2,9 +2,12 @@
 import { parseArgs } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
+import { failedNames, githubSummary, replay } from "./report.mjs";
 import { resolve } from "node:path";
 
-const usage = "http-json-contract <run|watch|list> [--file contract.mjs] [--name NAME] [--format text|json] [--interval MS]";
+const usage = "http-json-contract <run|watch|list> [--file contract.mjs] [--name NAME] [--format text|json] [--interval MS] [--timeout MS] [--shell posix|powershell]\n" +
+  "  run [--validate] [--fail-fast] [--only-failed REPORT.json] [--summary github]\n" +
+  "  watch --name NAME [--compare-last-pass]";
 
 function options() {
   const { values, positionals, tokens } = parseArgs({
@@ -15,6 +18,13 @@ function options() {
       name: { type: "string" },
       format: { type: "string", default: "text" },
       interval: { type: "string" },
+      timeout: { type: "string" },
+      shell: { type: "string", default: process.platform === "win32" ? "powershell" : "posix" },
+      summary: { type: "string" },
+      validate: { type: "boolean" },
+      "only-failed": { type: "string" },
+      "compare-last-pass": { type: "boolean" },
+      "fail-fast": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -27,14 +37,27 @@ function options() {
   if (values.help) return { help: true };
   const [command] = positionals;
   const interval = Number(values.interval ?? 1000);
-  if (positionals.length !== 1 || !["run", "watch", "list"].includes(command) ||
+  const timeout = values.timeout === undefined ? undefined : Number(values.timeout);
+  const compare = values["compare-last-pass"];
+  const only = values["only-failed"];
+  const failFast = values["fail-fast"];
+  if ((timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2147483647)) ||
+      !["posix", "powershell"].includes(values.shell) ||
+      (compare && (command !== "watch" || !values.name)) ||
+      (only !== undefined && (!only.trim() || values.name !== undefined)) ||
+      (values.summary !== undefined && (values.summary !== "github" || !process.env.GITHUB_STEP_SUMMARY)) ||
+      (command !== "run" && (values.validate || only || failFast || values.summary)) ||
+      (values.validate && (failFast || values.summary)) ||
+      positionals.length !== 1 || !["run", "watch", "list"].includes(command) ||
       !["text", "json"].includes(values.format) || !values.file.trim() ||
       (values.name !== undefined && (!values.name.trim() || command === "list")) ||
       (values.interval !== undefined && command !== "watch") ||
       !Number.isInteger(interval) || interval < 100 || interval > 2147483647) {
     throw new Error();
   }
-  return { command, interval, name: values.name, file: resolve(values.file), format: values.format };
+  return { command, interval, timeout, compare, failFast, validate: values.validate, source: values.file,
+    shell: values.shell, summary: values.summary, failed: only ? failedNames(only) : undefined,
+    name: values.name, file: resolve(values.file), format: values.format };
 }
 
 // Reload the entire import graph, including changed parsers. Keep fixture logs out of CLI output.
@@ -44,8 +67,12 @@ async function execute(settings) {
   });
   worker.stdout.resume();
   worker.stderr.resume();
+  let timer;
   try {
     return await new Promise((resolve, reject) => {
+      if (settings.timeout) {
+        timer = setTimeout(() => resolve({ version: 1, ok: false, error: "EXECUTION_TIMEOUT" }), settings.timeout);
+      }
       let started = false;
       function interrupted() {
         if (started) resolve({ version: 1, ok: false, error: "EXECUTION_INCOMPLETE" });
@@ -59,17 +86,31 @@ async function execute(settings) {
       worker.once("exit", interrupted);
     });
   } finally {
+    clearTimeout(timer);
     await worker.terminate();
   }
 }
 
-function print(report, format) {
+function print(report, format, settings) {
   if (format === "json") return console.log(JSON.stringify(report));
   if (report.error) return console.error(report.error);
   if (report.names) return report.names.forEach(name => console.log(name));
-  for (const { name, status, failure } of report.results) {
+  if (report.comparison) {
+    const { lastPass, current } = report.comparison;
+    console.log("  last pass " + (lastPass ?? "none") + ", current " + current);
+  }
+  for (const { name, status, failure, issues } of report.results) {
     console.log(`${status} · ${name}${failure ? " · " + failure.code : ""}`);
     if (!failure) continue;
+    if (status === "failed") {
+      const command = replay(settings, name);
+      if (command) console.log("  " + command);
+    }
+    for (const issue of issues ?? []) {
+      const detail = issue.duplicateOf !== undefined ? "first index " + issue.duplicateOf :
+        issue.expected !== undefined ? `expected ${issue.expected}, received ${issue.actual}` : "";
+      console.log("  " + [issue.path, issue.code, detail].filter(Boolean).join(" · "));
+    }
     if (failure.code === "UNEXPECTED_STATUS") {
       console.log(`  expected HTTP ${failure.expectedStatus}, received ${failure.status}`);
     }
@@ -97,13 +138,27 @@ async function main() {
     return;
   }
   if (settings.help) return console.log(usage);
-  let previous;
+  let previous, lastPass;
   for (;;) {
     const report = await execute(settings).catch(() => ({ version: 1, ok: false, error: "CONFIG_LOAD_FAILED" }));
+    if (settings.summary) {
+      try { githubSummary(report); }
+      catch {
+        print({ version: 1, ok: false, error: "SUMMARY_WRITE_FAILED" }, settings.format);
+        process.exitCode = 2;
+        return;
+      }
+    }
+    if (settings.compare && report.results) {
+      const current = report.observation ?? "unavailable";
+      delete report.observation;
+      if (report.ok && typeof current === "boolean") lastPass = current;
+      report.comparison = { lastPass: lastPass ?? null, current };
+    }
     const current = JSON.stringify(report);
-    if (current !== previous) print(report, settings.format);
+    if (current !== previous) print(report, settings.format, settings);
     // An editor may save a temporarily incomplete file while a valid watch is running.
-    const configurationError = report.error && !["EXECUTION_INCOMPLETE", "UNHANDLED_REJECTION"].includes(report.error);
+    const configurationError = report.error && !["EXECUTION_TIMEOUT", "EXECUTION_INCOMPLETE", "UNHANDLED_REJECTION"].includes(report.error);
     const retryEdit = previous !== undefined && report.error === "CONFIG_LOAD_FAILED";
     previous = current;
     if (settings.command !== "watch" || (configurationError && !retryEdit)) {

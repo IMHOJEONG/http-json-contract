@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 const executable = "json-contract-example" + (process.platform === "win32" ? ".exe" : "");
 const binary = fileURLToPath(new URL("../examples/rust/target/debug/" + executable, import.meta.url));
 
-test("Chrome loads the Rust demo, reruns both contracts and detects six failure cases", { timeout: 60000 }, async (t) => {
+test("Chrome loads the Rust demo, reruns both contracts and detects seven failure cases", { timeout: 60000 }, async (t) => {
   const server = spawn(binary, [], {
     env: { ...process.env, BIND_ADDR: "127.0.0.1:0" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -86,7 +86,7 @@ test("Chrome loads the Rust demo, reruns both contracts and detects six failure 
 
   for (const [value, code] of Object.entries({
     status: "UNEXPECTED_STATUS", mediaType: "UNEXPECTED_CONTENT_TYPE", json: "PARSER_ERROR",
-    location: "MISSING_RESPONSE_HEADER", cacheMissing: "MISSING_RESPONSE_HEADER", cacheMixed: "UNEXPECTED_RESPONSE_HEADER",
+    duplicate: "RESPONSE_ASSERTION_FAILED", location: "MISSING_RESPONSE_HEADER", cacheMissing: "MISSING_RESPONSE_HEADER", cacheMixed: "UNEXPECTED_RESPONSE_HEADER",
   })) {
     await page.selectOption("#failure-case", value);
     await page.locator("#failure-picker button").click();
@@ -95,6 +95,7 @@ test("Chrome loads the Rust demo, reruns both contracts and detects six failure 
     for (const id of ["expected", "actual", "reason"]) {
       assert.ok((await page.locator("#failure-" + id).textContent()).trim());
     }
+    if (value === "duplicate") assert.match(await page.locator("#failure-actual").textContent(), /todos\[1\]\.id/);
     if (value.startsWith("cache")) assert.equal(await page.locator("#failure-header-list li").count(), 2);
   }
   assert.deepEqual(problems, []);

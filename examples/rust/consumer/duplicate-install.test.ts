@@ -71,3 +71,21 @@ test("direct formatting of v0.1.7 errors preserves status and never trusts forei
   const foreign = Object.assign(new Error("private"), { name: "JsonContractError", code: "TIMEOUT" });
   assert.equal(api.formatContractFailure("Other", foreign).code, "UNKNOWN_ERROR");
 });
+
+test("published v0.1.9 consumers can swap in the new runner without changing their parser", async () => {
+  const previous = await import("previous-hjc");
+  const [input] = previous.defineContracts([{
+    name: "Upgrade", client: previous.createJsonContractClient({ baseUrl: baseUrl! }),
+    body: "json", request: { path: "/todos/schema/duplicate-id", expectedStatus: 200 },
+    parse: (body: string): { todos: unknown[] } => JSON.parse(body),
+    assertResponse(data) { previous.expectContractArray(data.todos).nonEmpty().uniqueBy("id"); },
+  }]);
+  for (const run of [previous.runContractScenario, api.runContractScenario]) {
+    await assert.rejects(run(input), error => {
+      const failure = api.formatScenarioFailure("Upgrade", error);
+      assert.equal(failure.code, "RESPONSE_ASSERTION_FAILED");
+      assert.deepEqual(api.getContractIssues(failure), [{ code: "DUPLICATE_KEY", path: "[1].id", duplicateOf: 0 }]);
+      return true;
+    });
+  }
+});

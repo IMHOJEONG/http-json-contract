@@ -18,7 +18,10 @@ async function waitForVersion() {
     // Use the caller's Bash to resolve npm on both Unix and Git Bash for Windows.
     const result = spawnSync("bash", [
       "-c", 'exec npm "$@"', "npm",
-      "view", spec, "version", "--json", "--prefer-online", "--fetch-retries=0", "--no-update-notifier",
+      // A cached 200 can list only the previous version. Override an inherited
+      // prefer-offline for this lookup without changing npm install or user config.
+      "view", spec, "version", "--json", "--prefer-offline=false", "--prefer-online",
+      "--fetch-retries=0", "--no-update-notifier",
       "--fetch-timeout=" + requestMs, "--registry=" + registry, "--userconfig=" + npmrc,
     ], { encoding: "utf8", timeout: requestMs });
     if (result.error?.code === "ETIMEDOUT" && waiting && performance.now() >= deadline) {

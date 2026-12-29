@@ -3,6 +3,11 @@ name: Verify published packages
 on:
   workflow_dispatch:
     inputs:
+      registry:
+        description: Registry to verify
+        type: choice
+        options: [both, npm, github]
+        default: both
       version:
         description: Exact published version matching package.json on this ref
         required: true
@@ -20,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        registry: [npm, github]
+        registry: ${{ fromJSON(inputs.registry == 'npm' && '["npm"]' || inputs.registry == 'github' && '["github"]' || '["npm","github"]') }}
     env:
       RUSTUP_TOOLCHAIN: "1.96.0"
     steps:

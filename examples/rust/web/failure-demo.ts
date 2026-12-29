@@ -1,4 +1,6 @@
 import {
+  collectContractIssues,
+  expectContractObject,
   expectContractArray,
   getContractIssues,
   formatContractFailure,
@@ -30,6 +32,13 @@ const expectedCacheHeaders = { "Cache-Control": "max-age=60", ETag: '"docs-v1"' 
 const expectedCacheDisplay = Object.entries(expectedCacheHeaders).map(([name, value]) => `${name}: ${value}`).join(" · ");
 
 const examples: Readonly<Record<string, FailureExample>> = {
+  multiple: {
+    title: "목록 복합 오류",
+    expected: "HTTP 200 · 고유한 id, title은 string, completed는 boolean",
+    request: { path: "/todos/schema/multiple-issues", expectedStatus: 200 },
+    code: "RESPONSE_ASSERTION_FAILED",
+    status: 200,
+  },
   duplicate: {
     title: "목록 ID 중복",
     expected: "HTTP 200 · 각 항목의 id가 고유함",
@@ -117,7 +126,16 @@ async function observe(api: JsonContractMetadataClient, example: FailureExample)
       await runContractScenario({
         name: example.title, client: api, request: example.request, body: "json",
         parse: (raw): { todos: unknown[] } => JSON.parse(raw),
-        assertResponse(data) { expectContractArray(data.todos).nonEmpty().uniqueBy("id"); },
+        assertResponse({ todos }) {
+          const rows = expectContractArray(todos).nonEmpty();
+          if (example === examples.multiple) {
+            collectContractIssues([
+              () => rows.uniqueBy("id"),
+              () => rows.each(row => expectContractObject(row).string("title")),
+              () => rows.each(row => expectContractObject(row).boolean("completed")),
+            ]);
+          } else rows.uniqueBy("id");
+        },
       });
     } else if (example.headers) {
       const scenario = {
@@ -162,8 +180,18 @@ async function observe(api: JsonContractMetadataClient, example: FailureExample)
 
     switch (failure.code) {
       case "RESPONSE_ASSERTION_FAILED": {
-        const [issue] = getContractIssues(error);
+        const [issue, title, completed, extra] = getContractIssues(error);
         if (issue?.code !== "DUPLICATE_KEY" || issue.path !== "[1].id" || issue.duplicateOf !== 0) break;
+        if (example === examples.multiple) {
+          if (title?.code !== "TYPE_MISMATCH" || title.path !== "[1].title" || title.expected !== "string" ||
+              title.actual !== "null" || completed?.code !== "TYPE_MISMATCH" || completed.path !== "[1].completed" ||
+              completed.expected !== "boolean" || completed.actual !== "string" || extra) break;
+          return {
+            detected, code: failure.code, actual: http + " · todos[1] 계약 위반 3건",
+            reason: "id가 첫 번째 항목과 중복됩니다. title은 null이고 completed는 string입니다.",
+          };
+        }
+        if (title) break;
         return {
           detected, code: failure.code, actual: http + " · todos[1].id 중복",
           reason: "두 번째 항목이 첫 번째 항목과 같은 ID를 사용해 체크박스를 구분할 수 없습니다.",

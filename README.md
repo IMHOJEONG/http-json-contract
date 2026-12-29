@@ -58,6 +58,58 @@ npx http-json-contract run --format json
 - CLI는 실행 전 단언 이름과 함수, 기대 헤더, 보고 경로 목록을 복사합니다. 콜백이 공유하는 변수는 직접 관리하세요. 비동기 검사는 `for (const todo of todos) await check(todo)`처럼 모두 기다리세요. `forEach(async ...)`는 완료를 기다리지 않습니다. CLI가 다음 이벤트 루프 차례까지 처리되지 않은 거절을 감지하면 `UNHANDLED_REJECTION`으로 종료합니다(코드 1). 반환하지 않은 작업이 더 늦게 실패하면 감지하지 못할 수 있습니다.
 - CLI는 기본적으로 URL과 필드 경로를 숨깁니다. 표시할 경로는 위 예제처럼 정적인 템플릿과 허용 목록으로 한정하세요. 시나리오·단언 이름에는 응답 값이나 비밀을 넣지 마세요.
 
+### 복합 오류와 안전한 재현 (v0.1.10 후보)
+
+아래 예제는 로컬 후보 패키지와 Rust 예제 서버를 사용합니다. 기존 `contract.mjs`의 배열 형식과 기본 JSON v1 출력은 유지됩니다. 이 절의 새 옵션은 v0.1.9에는 없습니다.
+
+```js
+import {
+  collectContractIssues, createJsonContractClient,
+  expectContractArray, expectContractObject,
+} from "http-json-contract";
+
+export default [{
+  name: "Todo 목록",
+  client: createJsonContractClient({ baseUrl: process.env.API_BASE_URL }),
+  body: "json",
+  request: { path: "/todos/schema/multiple-issues", expectedStatus: 200 },
+  parse: JSON.parse,
+  report: { allowedFieldPaths: ["[*].id", "[*].title", "[*].completed"] },
+  watchValues: {
+    first: data => data.todos[0]?.completed,
+    second: data => data.todos[1]?.completed,
+  },
+  assertResponse({ todos }) {
+    const rows = expectContractArray(todos).nonEmpty();
+    collectContractIssues([
+      () => rows.uniqueBy("id"),
+      () => rows.each(row => expectContractObject(row).string("title")),
+      () => rows.each(row => expectContractObject(row).boolean("completed")),
+    ], { maxIssues: 20 });
+  },
+}];
+```
+
+```bash
+npx http-json-contract run --validate
+npx http-json-contract run --preflight --details --format=json > report.json
+npx http-json-contract run --read-only --only-failed report.json --details
+npx http-json-contract watch --name "Todo 목록" --compare-last-pass --state-dir .local/todo-dev
+```
+
+예제는 의도적으로 종료 코드 1을 반환합니다. 두 번째 행의 ID가 첫 행과 같고, `title`은 null이며 `completed`는 문자열입니다. 브라우저 데모에서 같은 사례를 선택할 수 있습니다. 위 예제에서 경로를 `/todos/schema/baseline`으로 바꿔 비교 기준을 만들 때는 해당 예제 응답에 없는 `title` 검사도 제거하세요.
+
+- **여러 오류 수집** — `collectContractIssues`는 독립적인 동기 검사를 순서대로 실행합니다. 하나라도 실패하면 예외를 던집니다. `getContractIssues(error)`로 안전한 진단을 읽고 `contractIssuesTruncated(error)`로 제한 때문에 진단이나 남은 검사가 생략됐는지 확인합니다. 한 체인 안에서는 첫 실패에서 멈춥니다. 비동기 작업에는 기존 이름 있는 단언과 `assertionMode: "all"`을 사용하세요.
+- **진단 한도** — 기본 20개이며 1~1000으로 지정합니다. 중첩 검사에 남은 한도를 적용하며, 시나리오별 보조 진단은 최대 1000개입니다. 한도 도달 후 생략된 행이 모두 잘못됐다는 뜻은 아닙니다.
+- **요청 전 확인** — `run --preflight`는 선택한 모든 요청의 선언을 검사한 뒤 실행합니다. `run --read-only`는 같은 검사에 GET·HEAD 제한을 추가합니다. 예전 보고서의 검사 이름이 현재 POST 요청에 연결되면 첫 요청 전에 종료 코드 2를 반환합니다. 이 옵션은 계약에 선언된 메서드를 검사합니다. 설정 모듈, 사용자 코드, 커스텀 클라이언트 자체의 부작용은 격리하지 않습니다.
+- **상세 결과** — `--details`는 `coverage`에 전체 선언 수, 선택 수, 실행 수, 선택 후 생략 수를 기록합니다. `--fail-fast`로 생략한 검사는 `--only-failed`가 재실행하지 않습니다. 전체 판정에는 필터 없이 다시 실행하세요. 실패한 행의 `issues`와 `truncated`는 상세 JSON에서만 추가됩니다. Actions에서는 `run --read-only --details --summary github`로 경로, 위반 원인과 GET·HEAD 단건 재현 명령을 표시합니다.
+- **감시** — 기존 `watchValue` 하나 또는 `watchValues`에 공개 가능한 이름을 최대 32개 지정합니다. 검사 판정 후 각 선택 함수에 파싱 결과의 독립적인 복제본을 전달합니다. 예외, Promise 반환, 복제 불가는 `observation-error`로 표시합니다. 사용자 정의 클래스는 복제 시 메서드가 사라질 수 있으므로 데이터 필드를 선택하세요. 요청 대기와 실패는 통과 기준을 덮어쓰지 않습니다.
+- **기준 저장** — 기본은 메모리 전용입니다. `--state-dir`를 지정하면 설정 파일 경로·검사 이름·항목 이름을 해시로 구분하고 boolean 기준과 시각만 저장합니다. 24시간이 지난 값은 무시합니다. 서버나 계정이 다르면 별도 디렉터리를 사용하고 버전 관리에서 제외하세요. 공개 가능한 비교값에만 사용하세요.
+
+#### v0.1.9에서 올릴 때 확인할 점
+
+`report.includeFieldPaths`에는 실제 boolean을 넣으세요. 환경변수는 `process.env.SHOW_FIELDS === "true"`처럼 변환합니다. 잘못된 공개 설정과 호스트로 해석될 수 있는 `//` 경로는 거부합니다. Flow와 Matrix의 단계, 축, 필수 조합과 판정 값은 실행 시점에 고정합니다. 사용자 데이터와 콜백 내부 상태는 직접 관리하세요. [검증 이력](docs/improvements.md#v0110-로컬-후보-검증)
+
 ### 목록 검사와 직전 통과 비교 (v0.1.9)
 
 기존 `contract.mjs` 배열도 계속 동작합니다. 예제의 `baseline`을 `duplicate-id`로 바꾸면 두 항목의 ID가 같아지고, `string-completed`로 바꾸면 두 번째 체크박스 값이 문자열로 바뀝니다.
@@ -624,12 +676,12 @@ try {
 
 ## 브라우저 데모
 
-Chrome이 설치된 개발 환경에서 `pnpm test:demo`로 [브라우저 회귀 검사](scripts/browser-demo.test.mjs)를 실행할 수 있습니다. 실제 Rust 서버를 시작해 모듈 로딩, 첫 실행과 버튼 재실행, 배포 순서와 일곱 가지 오류 검출을 확인합니다. 패키지 사용에는 Chrome이 필요하지 않습니다.
+Chrome이 설치된 개발 환경에서 `pnpm test:demo`로 [브라우저 회귀 검사](scripts/browser-demo.test.mjs)를 실행할 수 있습니다. 실제 Rust 서버를 시작해 모듈 로딩, 첫 실행과 버튼 재실행, 배포 순서와 여덟 가지 오류 검출을 확인합니다. 패키지 사용에는 Chrome이 필요하지 않습니다.
 
 의존성을 설치한 뒤 `pnpm demo`를 실행하고 터미널에 출력된 주소를 엽니다. 기존 TypeScript 파서로 Rust의 구버전과 변경된 응답을 읽어 앱의 이메일 알림 상태와 배포 기준을 표시합니다. `theme`을 추가하면 알림이 계속 꺼져 있어 세 단계가 통과합니다. 알림 필드 이름을 바꾸면 HTTP `200`을 받고도 기존 파서가 기본값을 적용해 알림이 켜집니다. 이 조합은 동작 검증에 실패하고 다음 단계는 미실행입니다. 두 조합의 CI 보고서 JSON도 화면에서 펼쳐 볼 수 있습니다.
 
 **배포 순서와 롤백 판단**은 브라우저에서 한 Rust 서버의 `/v1/preferences`와 `/v2/preferences`를 기존 앱·새 앱 파서와 조합해 네 가지로 검사합니다. 서버 선배포에 필요한 3개 조합과 서버만 롤백할 때 필요한 추가 조합을 비교합니다. CLI 예제와 같은 필수 조합을 사용하고 두 정책의 CI 보고서 JSON을 펼쳐 볼 수 있습니다. [브라우저 예제](examples/rust/web/deployment-demo.ts)
 
-**오류 시나리오 선택 실행**에서는 상태 코드 불일치, 응답 형식 불일치, 깨진 JSON, `Location` 누락, 목록 ID 중복을 각각 실제 Rust 요청으로 확인합니다. 결과는 기대값, 관찰값, 실패 원인을 보여 줍니다. 오류 코드와 실제 상태가 준비한 사례에 맞으면 **예상대로 검출**로 표시됩니다.
+**오류 시나리오 선택 실행**에서는 상태 코드 불일치, 응답 형식 불일치, 깨진 JSON, `Location` 누락, 목록 ID 중복, 같은 행에서 발생한 중복 ID와 두 필드의 타입 오류를 각각 실제 Rust 요청으로 확인합니다. 결과는 기대값, 관찰값, 실패 원인을 보여 줍니다. 오류 코드와 실제 상태가 준비한 사례에 맞으면 **예상대로 검출**로 표시됩니다.
 
 캐시 헤더 시나리오에서는 `ETag`와 `Cache-Control`의 동시 누락, `ETag` 누락과 `Cache-Control` 값 불일치를 비교할 수 있습니다. **헤더별 결과**에서 한 응답에 포함된 모든 위반을 확인합니다.

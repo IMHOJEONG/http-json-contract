@@ -265,6 +265,27 @@ async fn wire_todo() -> Json<WireTodo> {
 }
 
 async fn schema_todos(Path(example): Path<String>) -> Response {
+    if example == "multiple-issues" {
+        #[derive(Serialize)]
+        struct Row {
+            id: u32,
+            title: Option<&'static str>,
+            completed: Completion,
+        }
+        let rows = [
+            Row {
+                id: 1,
+                title: Some("First"),
+                completed: Completion::Boolean(true),
+            },
+            Row {
+                id: 1,
+                title: None,
+                completed: Completion::Text("false"),
+            },
+        ];
+        return Json(BTreeMap::from([("todos", rows)])).into_response();
+    }
     if example == "record-report-fixture" {
         return Json(SchemaReportFixture {
             flags: BTreeMap::from([("schemaLogDynamicKeyFixture", "schema-log-body-fixture")]),

@@ -2,7 +2,7 @@
 
 Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. npm 최신 게시 버전은 [v0.1.9](https://www.npmjs.com/package/http-json-contract/v/0.1.9)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.9 PR](https://github.com/IMHOJEONG/http-json-contract/pull/12)
 
-[v0.1.10 로컬 후보 검증](#v0110-로컬-후보-검증) · [v0.1.9 게시 및 설치 검증](#v019-게시본-설치-검증) · [PR과 PowerShell 단건 재현 검증](#v019-pr-검증)
+[v0.1.10 PR 검증](#v0110-pr-검증) · [v0.1.10 로컬 후보 검증](#v0110-로컬-후보-검증) · [v0.1.9 게시 및 설치 검증](#v019-게시본-설치-검증) · [PR과 PowerShell 단건 재현 검증](#v019-pr-검증)
 
 ## 게시된 개선
 
@@ -825,7 +825,7 @@ macOS Node.js 24.22.1에서 빈 npm 캐시와 별도 임시 프로젝트를 사�
 
 ## v0.1.10 로컬 후보 검증
 
-v0.1.9의 npm 설치본을 기준으로 감시 옵션에 따른 판정 차이와 동적 검사 누락을 재현했습니다. 아래 결과는 macOS에서 만든 로컬 후보에 해당합니다. 원격 CI·머지·게시 단계는 진행하지 않았습니다.
+v0.1.9의 npm 설치본을 기준으로 감시 옵션에 따른 판정 차이와 동적 검사 누락을 재현했습니다. 아래 결과는 macOS에서 만든 로컬 후보에 해당합니다. 이후 원격 검사 결과는 [PR 검증](#v0110-pr-검증)에 정리했습니다.
 
 ### 변경과 회귀 기준
 
@@ -862,9 +862,28 @@ v0.1.9의 npm 설치본을 기준으로 감시 옵션에 따른 판정 차이와
 
 로컬 설치 검증에 `npm_config_prefer_offline=true`를 사용하자, 이전 버전만 포함한 HTTP 200 응답이 캐시에 남았습니다. 기존 조회 스크립트는 모의 서버에 실제로 1번만 요청하고 8초 뒤 E404로 종료했습니다. [정확한 버전 조회](../scripts/wait-for-published-version.mjs)에만 `--prefer-offline=false`를 적용했습니다. [대조 검사](../scripts/wait-for-published-version.test.mjs)에서 2번째 HTTP 요청으로 목표 버전을 확인했습니다. Node 22·24·26에서 각각 8/8건이 통과했습니다. E404만 재시도하고 401·403·500은 1회에 종료합니다.
 
-### 남은 확인
+## v0.1.10 PR 검증
 
-Windows·macOS·Linux 9개 조합, Windows PowerShell 재현, GitHub Actions 요약 화면과 레지스트리별 수동 실행은 원격에서 확인해야 합니다. 이번 검증은 요약 파일과 워크플로 YAML을 로컬에서 확인한 범위입니다. 실제 게시본 설치 결과는 게시 후 별도로 기록합니다.
+[PR #13](https://github.com/IMHOJEONG/http-json-contract/pull/13)의 [구현 커밋 b5302ee](https://github.com/IMHOJEONG/http-json-contract/commit/b5302eeda942073c2c8c8c1438eeded21205daae)을 대상으로 [GitHub Actions](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536) 9개 조합이 모두 통과했습니다. 각 잡은 별도 프로젝트에 후보 패키지를 설치하고 DOM 타입 없이 TypeScript 6.0.3·7.0.2로 검사했습니다. 서로 다른 포트에서 Rust v1·v2를 실행했고, 아래 수치는 HTTP 계약·CLI·단위 검사를 합친 결과입니다. 실패·취소·생략은 각각 0건입니다.
+
+| OS | Node 22.18.0 | Node 24.22.1 | Node 26.8.1 |
+| --- | --- | --- | --- |
+| Windows | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232295) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232336) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232203) |
+| macOS | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232379) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162466651219) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162466651547) |
+| Linux (Ubuntu) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232326) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232335) | [227/227](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436231843) |
+
+[첫 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/attempts/1)에서 7개 조합이 통과했습니다. [macOS Node 26의 오류 안내](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232278)에서 GitHub 호스팅 ARM64 러너의 용량 부족과 배정 실패를 확인했습니다. macOS Node 24·26은 첫 세 번 모두 테스트를 시작하기 전에 취소됐습니다. 두 잡만 재실행해 [네 번째 실행](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/attempts/4)에서 통과했습니다. 커밋과 러너 설정은 그대로 유지했습니다.
+
+### 단건 재현과 Actions 화면
+
+- Windows 3개 잡에서 [PowerShell 재현 검사](../examples/rust/consumer/cli.test.ts)가 공백·작은따옴표가 든 파일명과 한글·달러 기호가 든 검사 이름을 그대로 전달했습니다. 의도한 검사 한 건만 실행해 `assertion` 단계의 `RESPONSE_ASSERTION_FAILED`와 종료 코드 1을 확인했습니다. Linux와 macOS에서는 같은 검사를 POSIX 셸로 실행했습니다.
+- [배포 조합 표](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/attempts/1#summary-162436232336)에서 서버 우선 배포에 필요한 3개 조합이 통과했습니다. 선택 조합인 Rust v1 × TypeScript v2는 `Read preferences` 단계에서 HTTP 200 응답을 파서가 거부해 `PARSER_ERROR`로 표시됐습니다.
+- [상세 요약](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/attempts/1#summary-162436232335)의 [Rows 예제](../examples/rust/consumer/rows.contract.ts)는 의도한 실패입니다. 2개 선택, 1개 실행, 첫 실패 후 1개 생략을 확인했습니다. ID 중복, 문자열 자리에 null, boolean 자리에 문자열이 온 문제와 읽기 전용 재현 명령이 표시됐습니다. 비공개 쿼리 값과 허용하지 않은 필드 경로는 표시되지 않았습니다.
+- [Linux Node 24](https://github.com/IMHOJEONG/http-json-contract/actions/runs/52504998536/job/162436232335)에서 TypeScript 5.3.3 업그레이드, 모의 레지스트리 8건과 Chrome 데모의 8개 오류 사례도 통과했습니다.
+
+### 검증 범위
+
+PR에서 설치한 파일은 로컬 빌드한 후보입니다. 레지스트리별 수동 검증 워크플로는 실행하지 않았습니다. main 머지, npm·GitHub Packages 게시와 게시본 설치 검증은 보류했습니다.
 
 ## 갱신 방법
 

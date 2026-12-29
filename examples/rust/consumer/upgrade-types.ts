@@ -102,6 +102,11 @@ export function typedContracts(client: JsonContractRequestClient) {
     {
       name: "Preference", client, body: "json", request: { path: "/preferences", expectedStatus: 200 },
       parse: async (raw: string): Promise<{ locale: string }> => JSON.parse(raw),
+      watchValues: {
+        english: data => data.locale === "en",
+        // @ts-expect-error Multi-field comparisons infer the individual parser output.
+        missing: data => data.completed,
+      },
       assertResponse(data) {
         const locale: string = data.locale;
         // @ts-expect-error The second parser returns a different shape.

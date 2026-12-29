@@ -12,7 +12,7 @@ const exec = promisify(execFile);
 const script = fileURLToPath(new URL("./wait-for-published-version.mjs", import.meta.url));
 const version = "0.1.4";
 
-async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {}) {
+async function lookup(replies, { name = "http-json-contract", wait = 8_000, preferOffline = false } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), "contract-registry-"));
   const requests = [];
   const server = createServer((request, response) => {
@@ -43,7 +43,8 @@ async function lookup(replies, { name = "http-json-contract", wait = 8_000 } = {
     const started = performance.now();
     const result = await exec(process.execPath, [script, name, version, registry, npmrc, String(wait), "200"], {
       cwd: scratch,
-      env: { ...process.env, npm_config_cache: join(scratch, "cache"), NO_PROXY: "127.0.0.1" },
+      env: { ...process.env, npm_config_cache: join(scratch, "cache"), NO_PROXY: "127.0.0.1",
+        ...(preferOffline ? { npm_config_prefer_offline: "true" } : {}) },
       timeout: 10_000,
     }).then(
       ({ stdout, stderr }) => ({ status: 0, output: stdout + stderr }),
@@ -75,6 +76,14 @@ test("keeps waiting when a scoped package only has the previous version", async 
   assert.equal(result.status, 0, result.output);
   assert.equal(result.requests, 2);
   assert.match(result.output, /Found published @imhojeong\/http-json-contract@0\.1\.4/);
+});
+
+test("refreshes cached version metadata even when npm prefers offline installs", async () => {
+  const result = await lookup([{ status: 200, version: "0.1.3" }, { status: 200 }], {
+    name: "@imhojeong/http-json-contract", preferOffline: true,
+  });
+  assert.equal(result.status, 0, JSON.stringify(result));
+  assert.equal(result.requests, 2);
 });
 
 test("stops at the deadline when the exact version stays unavailable", async () => {

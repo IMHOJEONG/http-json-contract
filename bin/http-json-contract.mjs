@@ -2,12 +2,13 @@
 import { parseArgs } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
-import { failedNames, githubSummary, replay } from "./report.mjs";
+import { coverageText, failedNames, githubSummary, replay } from "./report.mjs";
+import { comparisonStore } from "./comparison.mjs";
 import { resolve } from "node:path";
 
 const usage = "http-json-contract <run|watch|list> [--file contract.mjs] [--name NAME] [--format text|json] [--interval MS] [--timeout MS] [--shell posix|powershell]\n" +
-  "  run [--validate] [--fail-fast] [--only-failed REPORT.json] [--summary github]\n" +
-  "  watch --name NAME [--compare-last-pass]";
+  "  run [--validate|--preflight] [--read-only] [--details] [--fail-fast] [--only-failed REPORT.json] [--summary github]\n" +
+  "  watch --name NAME [--compare-last-pass [--state-dir DIR]] [--details]";
 
 function options() {
   const { values, positionals, tokens } = parseArgs({
@@ -21,6 +22,10 @@ function options() {
       timeout: { type: "string" },
       shell: { type: "string", default: process.platform === "win32" ? "powershell" : "posix" },
       summary: { type: "string" },
+      "read-only": { type: "boolean" },
+      "state-dir": { type: "string" },
+      preflight: { type: "boolean" },
+      details: { type: "boolean" },
       validate: { type: "boolean" },
       "only-failed": { type: "string" },
       "compare-last-pass": { type: "boolean" },
@@ -39,14 +44,19 @@ function options() {
   const interval = Number(values.interval ?? 1000);
   const timeout = values.timeout === undefined ? undefined : Number(values.timeout);
   const compare = values["compare-last-pass"];
+  const readOnly = values["read-only"];
+  const stateDir = values["state-dir"];
   const only = values["only-failed"];
   const failFast = values["fail-fast"];
   if ((timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2147483647)) ||
       !["posix", "powershell"].includes(values.shell) ||
+      (stateDir !== undefined && (!compare || !stateDir.trim())) ||
+      (values.details && (command === "list" || values.validate)) ||
+      (values.preflight && values.validate) ||
       (compare && (command !== "watch" || !values.name)) ||
       (only !== undefined && (!only.trim() || values.name !== undefined)) ||
       (values.summary !== undefined && (values.summary !== "github" || !process.env.GITHUB_STEP_SUMMARY)) ||
-      (command !== "run" && (values.validate || only || failFast || values.summary)) ||
+      (command !== "run" && (values.validate || readOnly || values.preflight || only || failFast || values.summary)) ||
       (values.validate && (failFast || values.summary)) ||
       positionals.length !== 1 || !["run", "watch", "list"].includes(command) ||
       !["text", "json"].includes(values.format) || !values.file.trim() ||
@@ -55,7 +65,7 @@ function options() {
       !Number.isInteger(interval) || interval < 100 || interval > 2147483647) {
     throw new Error();
   }
-  return { command, interval, timeout, compare, failFast, validate: values.validate, source: values.file,
+  return { command, readOnly, stateDir, preflight: values.preflight, details: values.details, interval, timeout, compare, failFast, validate: values.validate, source: values.file,
     shell: values.shell, summary: values.summary, failed: only ? failedNames(only) : undefined,
     name: values.name, file: resolve(values.file), format: values.format };
 }
@@ -95,11 +105,15 @@ function print(report, format, settings) {
   if (format === "json") return console.log(JSON.stringify(report));
   if (report.error) return console.error(report.error);
   if (report.names) return report.names.forEach(name => console.log(name));
+  if (report.coverage) console.log(coverageText(report.coverage));
+  for (const [key, { lastPass, current }] of Object.entries(report.comparisons ?? {})) {
+    console.log("  " + key + " · last pass " + (lastPass ?? "none") + ", current " + current);
+  }
   if (report.comparison) {
     const { lastPass, current } = report.comparison;
     console.log("  last pass " + (lastPass ?? "none") + ", current " + current);
   }
-  for (const { name, status, failure, issues } of report.results) {
+  for (const { name, status, failure, issues, truncated } of report.results) {
     console.log(`${status} · ${name}${failure ? " · " + failure.code : ""}`);
     if (!failure) continue;
     if (status === "failed") {
@@ -111,6 +125,7 @@ function print(report, format, settings) {
         issue.expected !== undefined ? `expected ${issue.expected}, received ${issue.actual}` : "";
       console.log("  " + [issue.path, issue.code, detail].filter(Boolean).join(" · "));
     }
+    if (truncated) console.log("  Diagnostic limit reached. Some checks or issues were omitted.");
     if (failure.code === "UNEXPECTED_STATUS") {
       console.log(`  expected HTTP ${failure.expectedStatus}, received ${failure.status}`);
     }
@@ -138,22 +153,31 @@ async function main() {
     return;
   }
   if (settings.help) return console.log(usage);
-  let previous, lastPass;
+  let previous, compare;
+  try {
+    if (settings.compare) compare = comparisonStore(settings);
+  } catch {
+    print({ version: 1, ok: false, error: "STATE_READ_FAILED" }, settings.format);
+    process.exitCode = 2;
+    return;
+  }
   for (;;) {
     const report = await execute(settings).catch(() => ({ version: 1, ok: false, error: "CONFIG_LOAD_FAILED" }));
     if (settings.summary) {
-      try { githubSummary(report); }
+      try { githubSummary(report, settings); }
       catch {
         print({ version: 1, ok: false, error: "SUMMARY_WRITE_FAILED" }, settings.format);
         process.exitCode = 2;
         return;
       }
     }
-    if (settings.compare && report.results) {
-      const current = report.observation ?? "unavailable";
-      delete report.observation;
-      if (report.ok && typeof current === "boolean") lastPass = current;
-      report.comparison = { lastPass: lastPass ?? null, current };
+    if (compare && report.results) {
+      try { compare(report); }
+      catch {
+        print({ version: 1, ok: false, error: "STATE_WRITE_FAILED" }, settings.format);
+        process.exitCode = 2;
+        return;
+      }
     }
     const current = JSON.stringify(report);
     if (current !== previous) print(report, settings.format, settings);

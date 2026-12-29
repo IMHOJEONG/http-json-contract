@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -449,4 +449,161 @@ test("request snapshot serializes once, preserves explicit raw integers and clas
   const cycle = fixture(t, source.replace("export default", "delete json.toJSON; json.self = json; export default"));
   assert.equal(run(cycle, "run").report.results[0].failure.code, "INVALID_REQUEST");
   assert.equal(run(cycle, "run", "--validate").code, 2);
+});
+
+const guarded = `
+  import { writeFileSync } from "node:fs";
+  import { createJsonContractClient } from "http-json-contract";
+  globalThis.fetch = async () => { writeFileSync("sent", "yes"); return Response.json({}); };
+  const common = { body: "json", client: createJsonContractClient({ baseUrl: "http://localhost" }), parse: JSON.parse };
+  export default [
+    { ...common, name: "A", request: { path: "/", expectedStatus: 200 } },
+    { ...common, name: "B", request: { path: "/", expectedStatus: 200, method: "POST" } },
+  ];`;
+
+test("read-only replay validates the whole current selection before any request", t => {
+  const cwd = fixture(t, guarded);
+  const path = join(cwd, "last.json");
+  const results = ["A", "B"].map(name => ({ name, status: "failed", phase: "status",
+    failure: { code: "UNEXPECTED_STATUS", method: "GET" } }));
+  writeFileSync(path, JSON.stringify({ version: 1, results, ok: false, summary: { failed: 2, passed: 0, waiting: 0 } }));
+  for (const method of ["POST", "pUt", "PATCH", "DELETE"]) {
+    writeFileSync(join(cwd, "contract.mjs"), guarded.replace("POST", method));
+    for (const selection of [["--only-failed", path], ["--name=B"], []]) {
+      const { code, report } = run(cwd, "run", "--read-only", ...selection);
+      assert.equal(code, 2);
+      assert.equal(report.error, "READ_ONLY_REQUEST_REQUIRED");
+      assert.equal(existsSync(join(cwd, "sent")), false);
+    }
+  }
+  assert.equal(run(cwd, "run", "--read-only", "--name=A").code, 0);
+  assert.equal(run(cwd, "run", "--only-failed", path).code, 0);
+});
+
+test("preflight and dry run reject invalid trailing declarations and floating import failures", t => {
+  for (const source of [
+    guarded.replace('method: "POST"', 'method: "POST", json: 1n'),
+    guarded.replace('name: "B"', 'name: "B", report: { includeFieldPaths: "false" }'),
+    guarded.replace('name: "B"', 'name: "B", report: { allowedFieldPaths: [null] }'),
+    'Promise.reject(Error("private-import"));' + guarded,
+  ]) {
+    const cwd = fixture(t, source);
+    for (const flag of ["--preflight", "--validate"]) {
+      const result = run(cwd, "run", flag);
+      assert.equal(result.code, result.report.error === "UNHANDLED_REJECTION" ? 1 : 2);
+      assert.equal(existsSync(join(cwd, "sent")), false);
+    }
+  }
+  for (const args of [["run", "--state-dir=tmp"], ["list", "--details"], ["watch", "--read-only"],
+    ["run", "--preflight", "--validate"]]) assert.equal(run(fixture(t), ...args).code, 2);
+});
+
+const rowsConfig = readFileSync(new URL("./rows.contract.ts", import.meta.url), "utf8");
+
+test("detailed reports separate coverage, redacted issues, truncation and safe replay", t => {
+  const cwd = fixture(t, "");
+  writeFileSync(join(cwd, "rows.contract.ts"), rowsConfig);
+  const file = join(cwd, "summary.md");
+  const result = spawnSync(process.execPath, [cli, "run", "--file=rows.contract.ts", "--format=json",
+    "--details", "--read-only", "--fail-fast", "--summary=github"],
+    { cwd, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: file } });
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report.coverage, { configured: 2, selected: 2, executed: 1, skipped: 1 });
+  assert.deepEqual(report.results[0].issues.map((i: { path?: string }) => i.path), ["[*].id", undefined, "[*].completed"]);
+  assert.equal(report.results[0].truncated, false);
+  const summary = readFileSync(file, "utf8");
+  assert.match(summary, /Configured 2.*Selected 2.*Executed 1.*Skipped 1/);
+  assert.match(summary, /Rows .*failed .*assertion .*RESPONSE_ASSERTION_FAILED/);
+  assert.match(summary, /TYPE_MISMATCH.*expected boolean.*received string/);
+  const replay = summary.match(/<pre>(.+)<\/pre>/)?.[1]
+    ?.replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)));
+  assert.equal(replay, "npx http-json-contract run --file='rows.contract.ts' --name='Rows' --read-only");
+  assert.match(summary, /DUPLICATE_KEY.*first index 0/);
+  assert.match(summary, /--read-only/);
+  assert.doesNotMatch(result.stdout + summary, /private-|title|multiple-issues/);
+  const path = join(cwd, "failed.json");
+  writeFileSync(path, result.stdout);
+  writeFileSync(join(cwd, "rows.contract.ts"), rowsConfig.replace("maxIssues: 3", "maxIssues: 2"));
+  const retry = run(cwd, "run", "--file=rows.contract.ts", "--details", "--read-only", "--only-failed", path).report;
+  assert.equal(retry.results[0].truncated, true);
+  assert.equal(retry.results[0].issues.length, 2);
+  assert.deepEqual(retry.coverage, { configured: 2, selected: 1, executed: 1, skipped: 0 });
+  assert.equal(run(cwd, "run", "--file=rows.contract.ts").report.coverage, undefined);
+
+  // Publish only the verified, redacted fixture, never arbitrary test output.
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+      "", "**Expected failure example** · The Rust fixture deliberately violates three checks.",
+      "Replay from `examples/rust/consumer` with `API_BASE_URL` set to the local example server.",
+      "", summary,
+    ].join("\n"));
+    t.diagnostic("Verified Actions summary: coverage, assertion, three redacted issues and read-only replay");
+  }
+});
+
+async function comparison(cwd: string, ...flags: string[]) {
+  const child = spawn(process.execPath, [cli, "watch", "--compare-last-pass", "--name=Todo",
+    "--format=json", "--interval=500", ...flags], { cwd, timeout: 15000 });
+  const lines = createInterface({ input: child.stdout });
+  try {
+    const next = await lines[Symbol.asyncIterator]().next();
+    assert.equal(next.done, false);
+    assert.doesNotMatch(next.value, /private-/);
+    return JSON.parse(next.value);
+  } finally {
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null && child.kill()) await once(child, "exit");
+  }
+}
+
+const watched = `
+  import { createJsonContractClient, expectContract } from "http-json-contract";
+  export default [{ name: "Todo", client: createJsonContractClient({ baseUrl: process.env.API_BASE_URL }),
+    body: "json", request: { path: "/todos/schema/string-completed", expectedStatus: 200 },
+    parse: raw => JSON.parse(raw).todos[1],
+    watchValue: row => row.completed,
+    assertResponse(row) { expectContract(row.completed).toBeBoolean(); }
+  }];`;
+
+test("mutating, throwing and asynchronous observers cannot hide the real assertion", async t => {
+  for (const selector of ["row => row.completed = false", "() => { throw Error('private-value'); }",
+    "async () => { throw Error('private-rejection'); }"]) {
+    const cwd = fixture(t, watched.replace("row => row.completed", selector));
+    const normal = run(cwd, "run").report;
+    const watch = await comparison(cwd);
+    assert.equal(watch.ok, false);
+    assert.equal(watch.results[0].phase, "assertion");
+    assert.deepEqual(watch.results, normal.results);
+    assert.equal(watch.comparison.current, selector.startsWith("row") ? false : "observation-error");
+  }
+  const opaque = fixture(t, watched.replace("JSON.parse(raw).todos[1]", "({ completed: true, method() {} })"));
+  const result = await comparison(opaque);
+  assert.equal(result.ok, true);
+  assert.equal(result.comparison.current, "observation-error");
+});
+
+test("independent labels restore only boolean baselines and ignore corrupt or expired state", async t => {
+  const source = watched.replace("watchValue: row => row.completed", `watchValues: {
+    open: row => row.completed, other: row => (row.completed = true), label: () => "private-value"
+  }`);
+  const cwd = fixture(t, source.replace("string-completed", "baseline"));
+  const dir = join(cwd, "state dir");
+  const flag = "--state-dir=" + dir;
+  const initial = await comparison(cwd, flag);
+  assert.equal(initial.ok, true);
+  assert.deepEqual(initial.comparisons.open, { current: false, lastPass: false });
+  const file = join(dir, readdirSync(dir)[0]!);
+  const saved = readFileSync(file, "utf8");
+  assert.doesNotMatch(saved, /private-|open|other|Todo|label|string/);
+  writeFileSync(join(cwd, "contract.mjs"), source);
+  const failed = await comparison(cwd, flag);
+  assert.deepEqual(failed.comparisons.open, { current: "string", lastPass: false });
+  assert.deepEqual(failed.comparisons.other, { current: true, lastPass: true });
+  assert.equal(readFileSync(file, "utf8"), saved);
+  assert.equal((await comparison(cwd)).comparisons.open.lastPass, null);
+  for (const invalid of ["{", saved.replace(/"time":\d+/g, '"time":0')]) {
+    writeFileSync(file, invalid);
+    assert.equal((await comparison(cwd, flag)).comparisons.open.lastPass, null);
+  }
 });

@@ -324,3 +324,43 @@ test("names the first broken assertion in the report and escapes the Actions sum
     assert.doesNotMatch(output, /private-|\/preferences|emailNotifications|ko-KR/);
   }
 });
+
+test("a running flow cannot replace or remove later steps", async () => {
+  const later = { name: "Required", run: () => false };
+  const steps = [{ name: "First", run() {
+    steps.pop();
+    later.run = () => true;
+    later.name = "Changed";
+  } }, later];
+  await assert.rejects(runContractFlow(steps), error => {
+    assert.ok(error instanceof ContractFlowError);
+    assert.deepEqual(error.result.steps.map(s => [s.name, s.status]), [["First", "passed"], ["Required", "failed"]]);
+    return true;
+  });
+});
+
+test("every matrix combination uses the original names and value references", async () => {
+  const last = { name: "B", value: 2 };
+  const consumers = [{ name: "A", value: 1 }, last] as const;
+  const servers = [{ name: "v1", value: 1 }, { name: "v2", value: 2 }] as const;
+  const results = await runContractMatrix({ servers, consumers, check({ server, consumer }) {
+    Object.assign(server, { name: "changed" });
+    last.name = "new";
+    last.value = 3;
+    Reflect.set(consumers, "length", 1);
+    return consumer.value !== 2;
+  } });
+  assert.deepEqual(results.map(p => [p.server, p.consumer, p.ok]), [
+    ["v1", "A", true], ["v1", "B", false], ["v2", "A", true], ["v2", "B", false],
+  ]);
+});
+
+test("required pair decisions read changing result properties once", () => {
+  let reads = 0;
+  const item = { ...pair, get ok() { return ++reads !== 1; }, error: Error("hidden") } as ContractMatrixResult;
+  assert.equal(createContractReport([item], [pair], { requireNonEmptyPolicy: true }).ok, false);
+  assert.equal(reads, 1);
+  reads = 0;
+  assert.equal(checkRequiredContractPairs([item], [pair])[0]?.kind, "failed");
+  assert.equal(reads, 1);
+});

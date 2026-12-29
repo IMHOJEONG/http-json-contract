@@ -1,5 +1,5 @@
-import { getContractIssues, rememberIssues, type ContractIssue } from "./collections.js";
-export { expectContractArray, expectContractObject, getContractIssues,
+import { contractIssuesTruncated, getContractIssues, rememberIssues, type ContractIssue } from "./collections.js";
+export { collectContractIssues, contractIssuesTruncated, expectContractArray, expectContractObject, getContractIssues,
   type ContractIssue, type ContractArrayChecks, type ContractObjectChecks } from "./collections.js";
 import { matches, register } from "./identity.js";
 import { ContractConfigurationError } from "./configuration.js";
@@ -180,7 +180,7 @@ export class JsonContractScenarioError extends Error {
     this.name = "JsonContractScenarioError";
     register(this, "scenario");
     this.failure = report;
-    rememberIssues(this, getContractIssues(report));
+    rememberIssues(this, getContractIssues(report), contractIssuesTruncated(report));
   }
 }
 
@@ -191,6 +191,20 @@ export interface JsonContractFailureOptions {
   readonly includeFieldPaths?: boolean;
   /** Report only these exact paths or paths with numeric indexes written as `[*]`. */
   readonly allowedFieldPaths?: readonly string[];
+}
+
+function reportOptions(input: JsonContractFailureOptions = {}, strict = false): JsonContractFailureOptions {
+  const { pathTemplate, includeFieldPaths, allowedFieldPaths } = input ?? {};
+  const allowed = Array.isArray(allowedFieldPaths) ? Array.from(allowedFieldPaths) : allowedFieldPaths;
+  const label = (value: unknown) => typeof value === "string" && !!value.trim() && !/[\x00-\x1f\x7f]/.test(value);
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      (pathTemplate !== undefined && !label(pathTemplate)) ||
+      (includeFieldPaths !== undefined && typeof includeFieldPaths !== "boolean") ||
+      (allowed !== undefined && (!Array.isArray(allowed) || !allowed.every(label)))) {
+    if (strict) throw new ContractConfigurationError("scenario", "request", "Invalid report settings");
+    return { pathTemplate: "[redacted]", includeFieldPaths: false };
+  }
+  return { pathTemplate, includeFieldPaths, allowedFieldPaths: allowed };
 }
 
 function selectFieldPaths(paths: readonly string[], allowed: readonly string[], alreadyReported = false): string[] {
@@ -240,6 +254,7 @@ export function getAssertionDetails(
   failure: JsonContractScenarioFailure, options: JsonContractFailureOptions = {},
 ): ContractAssertionDetails {
   if (!("phase" in failure) || failure.phase !== "assertion") return {};
+  options = reportOptions(options);
   const primary = summarizeAssertion(failure, options);
   const raw = ownValue(failure, "assertionFailures");
   if (!Array.isArray(raw)) return primary;
@@ -261,8 +276,9 @@ export function getAssertionDetails(
 export function formatContractFailure(
   testName: string,
   error: unknown,
-  { pathTemplate, includeFieldPaths = true, allowedFieldPaths }: JsonContractFailureOptions = {},
+  options: JsonContractFailureOptions = {},
 ): JsonContractFailure {
+  const { pathTemplate, includeFieldPaths = true, allowedFieldPaths } = reportOptions(options);
   if (!matches(error, JsonContractError, "http")) {
     const legacy = legacyRequestFailure(error);
     if (!legacy) return { testName, code: "UNKNOWN_ERROR" };
@@ -329,9 +345,15 @@ export type DefinedContract<T = unknown> = JsonContractScenario<T> & {
   readonly watchValue?: (data: AssertionInput<T>) => unknown;
 };
 
+/** Multiple independent CLI comparison selectors with static, public labels. */
+export type MultiWatchContract<T = unknown> = DefinedContract<T> & {
+  readonly watchValues: Readonly<Record<string, (data: AssertionInput<T>) => unknown>>;
+  readonly watchValue?: never;
+};
+
 // A nonempty tuple gives TS 5.3 a separate parser inference site for every entry.
 type ContractList<T extends readonly unknown[]> = {
-  readonly [K in keyof T]: DefinedContract<T[K]> & { parse?: (raw: string) => T[K] | Promise<T[K]> };
+  readonly [K in keyof T]: (DefinedContract<T[K]> | MultiWatchContract<T[K]>) & { parse?: (raw: string) => T[K] | Promise<T[K]> };
 };
 
 export function defineContracts<T extends readonly [unknown, ...unknown[]]>(contracts: ContractList<T>): ContractList<T> {
@@ -396,16 +418,25 @@ export function runContractScenario<T>(scenario: JsonContractScenario<T>): Promi
   return runContractScenarioWithOptions(scenario, {});
 }
 
+function requestUrl(path: string, base: URL) {
+  if (typeof path !== "string" || !path.startsWith("/") || /^\/[\\/]/.test(path) || /[\t\r\n]/.test(path)) {
+    throw new TypeError("path must be a same-origin URL path without a fragment");
+  }
+  const url = new URL(path, base);
+  if (url.origin !== base.origin || url.username || url.password || url.href.includes("#")) {
+    throw new TypeError("path must be a same-origin URL path without a fragment");
+  }
+  return url;
+}
+
 /** Validate the declarative parts of a scenario without invoking the client or the parser. */
 export function validateContractScenario<T>(input: JsonContractScenario<T>, options: ContractScenarioOptions = {}): void {
   const { scenario } = prepareScenario(input, options);
   const { path, method, headers, json, signal } = scenario.request;
   try {
-    const base = "https://contract.invalid";
-    if (typeof path !== "string" || !path.startsWith("/") || path.includes("#")) throw new Error();
-    const url = new URL(path, base);
+    const url = requestUrl(path, new URL("https://contract.invalid"));
     const body = JSON.stringify(json);
-    if (url.origin !== base || (json !== undefined && body === undefined)) throw new Error();
+    if (json !== undefined && body === undefined) throw new Error();
     new Request(url, { method, headers, body, signal });
   } catch {
     throw new ContractConfigurationError("scenario", "request", "Invalid HTTP request options");
@@ -420,7 +451,7 @@ function prepareScenario<T>(input: JsonContractScenario<T>, options: ContractSce
   // Read user-supplied accessors only once. Never validate one assertion and execute another.
   const { assertResponse, client, name, body, parse, assertionTimeoutMs, expectedResponseHeaders, report } = input;
   const scenario = {
-    name, body, client, parse, assertionTimeoutMs, expectedResponseHeaders, report,
+    name, body, client, parse, assertionTimeoutMs, expectedResponseHeaders, report: reportOptions(report, true),
     request: { path: request.path, method: request.method, expectedStatus: request.expectedStatus,
       signal: request.signal, headers: request.headers, json: request.json },
     assertResponse: Array.isArray(assertResponse)
@@ -551,8 +582,9 @@ export async function runContractScenarioWithOptions<T>(
   if (!checks) return;
   const failures: ContractAssertionFailure[] = [];
   const issues: ContractIssue[] = [];
+  let incomplete = false;
   function assertionError(failure: JsonContractScenarioFailure) {
-    rememberIssues(failure, issues);
+    rememberIssues(failure, issues, incomplete);
     return new JsonContractScenarioError(failure);
   }
   const collected = () => mode === "all" && failures.length > 0 ? { assertionFailures: failures } : {};
@@ -577,7 +609,10 @@ export async function runContractScenarioWithOptions<T>(
         } catch (error) {
           if (stopped) return;
           checkDeadline();
-          issues.push(...filterIssues(getContractIssues(error), scenario.report));
+          const nested = getContractIssues(error);
+          const remaining = 1000 - issues.length;
+          incomplete ||= contractIssuesTruncated(error) || nested.length > remaining;
+          issues.push(...filterIssues(nested.slice(0, remaining), scenario.report));
           failures.push(summarizeAssertion({ assertionName: name, diagnostic: getDiagnostic(error) }, scenario.report));
           if (mode !== "all") break;
         }
@@ -651,8 +686,9 @@ function filterIssues(items: readonly ContractIssue[], options: JsonContractFail
 }
 
 function summarizeScenarioFailure(failure: JsonContractScenarioFailure, options: JsonContractFailureOptions = {}) {
+  options = reportOptions(options);
   const summary = summarizeFailureFields(failure, options);
-  rememberIssues(summary, filterIssues(getContractIssues(failure), options));
+  rememberIssues(summary, filterIssues(getContractIssues(failure), options), contractIssuesTruncated(failure));
   return summary;
 }
 
@@ -738,8 +774,9 @@ export async function runContractFlow(
   steps: readonly ContractFlowStep[],
   options?: JsonContractFailureOptions,
 ): Promise<ContractFlowResult> {
-  if (!Array.isArray(steps) || steps.length === 0 ||
-      [...steps].some((step) => typeof step?.name !== "string" || !step.name.trim() || typeof step.run !== "function")) {
+  steps = Array.isArray(steps) ? Array.from(steps, step => ({ name: step?.name, run: step?.run })) : [];
+  if (steps.length === 0 ||
+      steps.some((step) => typeof step?.name !== "string" || !step.name.trim() || typeof step.run !== "function")) {
     throw new ContractConfigurationError("flow", "steps", "A contract flow requires uniquely named steps with a run function");
   }
   const names = steps.map(({ name }) => name);
@@ -804,13 +841,30 @@ function validatePairs(pairs: readonly ContractMatrixPair[], field: "required" |
   }
 }
 
-function indexMatrixResults(results: readonly ContractMatrixResult[]) {
-  validatePairs(results, "results");
-  const indexed = new Map<string, ContractMatrixResult | "ambiguous">();
-  for (const result of results) {
-    if (typeof result?.ok !== "boolean") {
+function snapshotRequired(input: readonly ContractMatrixPair[]) {
+  const pairs = Array.isArray(input)
+    ? Array.from(input, pair => ({ server: pair?.server, consumer: pair?.consumer })) : input;
+  validatePairs(pairs, "required");
+  return pairs;
+}
+
+function snapshotResults(input: readonly ContractMatrixResult[]): ContractMatrixResult[] {
+  if (!Array.isArray(input)) throw new ContractConfigurationError("matrix", "results", "Expected matrix results");
+  const results = Array.from(input, item => {
+    const pair = { server: item?.server, consumer: item?.consumer };
+    const ok = item?.ok;
+    if (typeof ok !== "boolean") {
       throw new ContractConfigurationError("matrix", "results", "Contract matrix result ok must be a boolean");
     }
+    return ok ? { ...pair, ok } : { ...pair, ok, error: item.error };
+  });
+  validatePairs(results, "results");
+  return results;
+}
+
+function indexMatrixResults(results: readonly ContractMatrixResult[]) {
+  const indexed = new Map<string, ContractMatrixResult | "ambiguous">();
+  for (const result of results) {
     const key = pairKey(result);
     indexed.set(key, indexed.has(key) ? "ambiguous" : result);
   }
@@ -847,7 +901,8 @@ export function checkRequiredContractPairs(
   required: readonly ContractMatrixPair[],
   options?: JsonContractFailureOptions,
 ): RequiredContractPairFailure[] {
-  validatePairs(required, "required");
+  required = snapshotRequired(required);
+  results = snapshotResults(results);
   const indexed = indexMatrixResults(results);
   const failures: RequiredContractPairFailure[] = [];
   for (const { server, consumer } of required) {
@@ -868,7 +923,8 @@ export function createContractReport(
   required: readonly ContractMatrixPair[],
   options?: ContractReportOptions,
 ): ContractReport {
-  validatePairs(required, "required");
+  required = snapshotRequired(required);
+  results = snapshotResults(results);
   if (options?.requireNonEmptyPolicy && required.length === 0) {
     throw new ContractConfigurationError("matrix", "required", "Deployment policy requires at least one required combination");
   }
@@ -1099,18 +1155,7 @@ export function createJsonContractClient({
     expectedStatus = 200,
     signal: callerSignal,
   }: JsonContractRequest) {
-    const url = new URL(path, base);
-    if (
-      !path.startsWith("/") ||
-      url.origin !== base.origin ||
-      url.username ||
-      url.password ||
-      url.href.includes("#")
-    ) {
-      throw new TypeError(
-        "path must be a same-origin URL path without a fragment",
-      );
-    }
+    const url = requestUrl(path, base);
 
     const requestDetails = {
       method,

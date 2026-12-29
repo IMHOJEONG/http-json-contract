@@ -2,7 +2,7 @@
 
 Rust 서버와 TypeScript 소비자를 함께 사용하는 팀이 어떤 계약을 이미 검사할 수 있고, 어떤 검사를 추가할 예정인지 정리합니다. npm 최신 게시 버전은 [v0.1.9](https://www.npmjs.com/package/http-json-contract/v/0.1.9)입니다. [npm 버전 목록](https://www.npmjs.com/package/http-json-contract?activeTab=versions) · [v0.1.9 PR](https://github.com/IMHOJEONG/http-json-contract/pull/12)
 
-[v0.1.9 게시 및 설치 검증](#v019-게시본-설치-검증) · [PR과 PowerShell 단건 재현 검증](#v019-pr-검증)
+[v0.1.10 로컬 후보 검증](#v0110-로컬-후보-검증) · [v0.1.9 게시 및 설치 검증](#v019-게시본-설치-검증) · [PR과 PowerShell 단건 재현 검증](#v019-pr-검증)
 
 ## 게시된 개선
 
@@ -822,6 +822,49 @@ macOS Node.js 24.22.1에서 빈 npm 캐시와 별도 임시 프로젝트를 사�
 
 - 새 `--summary github`의 파일 출력은 검사했으며 Actions 화면 렌더링은 확인하지 않았습니다.
 - 직전 통과 비교는 단건 감시 프로세스 안에서만 동작합니다. 종료 후 기준값을 복구하거나 응답 원문을 저장하지 않습니다. 여러 소비자는 기존 `runContractMatrix`와 `createContractReport`로 명시한 조합을 평가합니다.
+
+## v0.1.10 로컬 후보 검증
+
+v0.1.9의 npm 설치본을 기준으로 감시 옵션에 따른 판정 차이와 동적 검사 누락을 재현했습니다. 아래 결과는 macOS에서 만든 로컬 후보에 해당합니다. 원격 CI·머지·게시 단계는 진행하지 않았습니다.
+
+### 변경과 회귀 기준
+
+| 순서 | 확인한 문제 | 수정 결과와 근거 |
+| --- | --- | --- |
+| P0 | `watchValue`가 원본을 바꾸면 문자열 체크박스가 통과하고 선택 함수 예외는 파서 오류로 보였습니다. | [CLI 검사](../examples/rust/consumer/cli.test.ts)에서 판정 후 각 선택 함수에 별도 복제본을 전달합니다. 값 변경, 예외, 거부된 Promise, 복제 불가 객체에도 원래 계약 결과를 유지합니다. |
+| P0 | 실행 도중 단계·소비자를 삭제하거나 매번 다른 `ok`를 읽으면 필수 검사를 놓쳤습니다. | [Flow·Matrix 검사](../examples/rust/consumer/flow.test.ts)에서 단계와 함수, 서버와 소비자 이름·값 참조를 고정했습니다. 결과를 한 번 읽고 보고서와 필수 조합 검사에 사용합니다. |
+| P0 | `includeFieldPaths: "false"`가 필드 경로를 공개했습니다. 일부 URL은 사전 검사에서만 통과했습니다. | [설정 검사](../examples/rust/consumer/reliability.test.ts)에서 잘못된 공개 설정은 전송 전에 거부하고 포매터는 경로를 숨깁니다. 클라이언트와 사전 검사가 URL 경계 검사를 공유합니다. |
+| P1 | 한 행에서 ID 중복과 필드 타입 오류 2개가 함께 발생했습니다. 필수 필드 25개가 누락돼도 최대 20개만 보였습니다. | [복합 진단](../src/collections.ts)으로 3건을 함께 확인하고 한도 50에서 25개를 수집합니다. 한도 1·20·25·50·1000과 희소 배열을 검사했습니다. 기본 체인의 첫 실패 중단과 JSON v1의 키는 유지합니다. |
+| P1 | 실패 목록의 기존 GET이 같은 이름의 POST를 실행할 수 있었습니다. | [재현 검사](../examples/rust/consumer/cli.test.ts)에서 `--read-only`가 POST·PUT·PATCH·DELETE를 발견하면 선택된 요청 전체를 전송하지 않습니다. `--preflight`도 마지막 선언이 잘못되면 실행을 중단합니다. |
+| P2 | 감시 프로세스가 끝나면 기준값이 사라지고, 일부 검사만 실행했는지 알기 어려웠습니다. | [비교 상태](../bin/comparison.mjs)에서 다중 항목과 24시간 기준 복원, 손상·만료 무시, 실패 후 기존 파일 보존을 확인했습니다. [상세 요약](../bin/report.mjs)은 구성·선택·실행·생략 수, 안전한 진단과 재현 명령을 표시합니다. |
+| P2 | 두 레지스트리의 게시 시점이 다르면 한쪽 검증이 먼저 시작될 수 있었습니다. | [검증 워크플로](../.github/workflows/verify-published-packages.yml)에서 전체 또는 한 레지스트리만 선택합니다. 기본은 두 곳이며, [설치 스크립트](../examples/rust/run.sh)는 v0.1.7과 [v0.1.9 기존 소비자](../examples/rust/consumer/duplicate-install.test.ts)도 함께 검사합니다. |
+
+### 설치본 및 실제 사용 프로젝트
+
+[새 예제와 옵션](../README.md#복합-오류와-안전한-재현-v0110-후보) · [Rust 사례](../examples/rust/src/main.rs) · [Chrome 검사](../scripts/browser-demo.test.mjs)
+
+| 로컬 설치본 | Node.js | TypeScript 6.0.3·7.0.2 및 5.3.3 업그레이드 | Rust v1·v2, CLI 및 단위 검사 |
+| --- | --- | --- | --- |
+| npm용 | 22.18.0 | 통과 | 227/227 |
+| npm용 | 24.22.1 | 통과 | 227/227 |
+| npm용 | 26.8.1 | 통과 | 227/227 |
+| GitHub Packages용 | 24.22.1 | 통과 | 227/227 |
+
+각각 독립된 임시 소비자에 설치했습니다. 기존 212건에 회귀 검사 15건을 추가했고 네 실행 모두 실패·취소·생략 0건입니다. 첫 실행에서 테스트가 `multiple-issues` 경로를 `issues` 키로 오인했습니다. 기본 JSON의 전체 구조와 값을 비교해 수정했고, 문서 갱신 후 재포장한 두 파일을 풀어 README만 달라졌음을 확인했습니다.
+
+### 소비자와 브라우저 검증
+
+- `inside-next`의 `dev` 머지 커밋 `4d6eb4b`와 동일한 트리를 임시 폴더에 복사했습니다. 검증 스크립트의 기대 버전만 0.1.10으로 바꾸고 파서·계약 코드는 그대로 유지했습니다. 임시 PostgreSQL과 Rust 서버를 기동하고 소비자와 웹 앱 양쪽에 로컬 npm용 파일을 설치했습니다.
+- TypeScript 5.9.3·7.0.2와 기존 Ky 파서로 `GET /todos`의 필드 추가 통과, `completed` 이름 변경 검출을 각각 확인했습니다. 정상 `/api/todos` 5건이 통과했습니다. 이름 변경 사례에서는 예상한 실패를 검출하고 로그의 명령으로 체크박스 한 건만 다시 실패시켰습니다. 실제 서비스에 배포하지 않았습니다.
+- Next.js 프로덕션 빌드, 인증·OAuth 테스트 13건과 Chrome 세션·체크박스 테스트 16건이 통과했습니다. 별도 라이브러리 데모는 Chrome 160에서 모듈 14개를 로드하고 두 계약 재실행과 오류 사례 8개를 확인했습니다.
+
+### 추가로 발견한 레지스트리 캐시 문제
+
+로컬 설치 검증에 `npm_config_prefer_offline=true`를 사용하자, 이전 버전만 포함한 HTTP 200 응답이 캐시에 남았습니다. 기존 조회 스크립트는 모의 서버에 실제로 1번만 요청하고 8초 뒤 E404로 종료했습니다. [정확한 버전 조회](../scripts/wait-for-published-version.mjs)에만 `--prefer-offline=false`를 적용했습니다. [대조 검사](../scripts/wait-for-published-version.test.mjs)에서 2번째 HTTP 요청으로 목표 버전을 확인했습니다. Node 22·24·26에서 각각 8/8건이 통과했습니다. E404만 재시도하고 401·403·500은 1회에 종료합니다.
+
+### 남은 확인
+
+Windows·macOS·Linux 9개 조합, Windows PowerShell 재현, GitHub Actions 요약 화면과 레지스트리별 수동 실행은 원격에서 확인해야 합니다. 이번 검증은 요약 파일과 워크플로 YAML을 로컬에서 확인한 범위입니다. 실제 게시본 설치 결과는 게시 후 별도로 기록합니다.
 
 ## 갱신 방법
 
